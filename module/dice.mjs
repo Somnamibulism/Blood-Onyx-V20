@@ -1,4 +1,5 @@
 // Find an active player who owns this actor (prefer non-GM so dice match the player's theme)
+import { spendBlood } from './blood-ledger.mjs';
 import { blindedDifficulty } from './status-effects.mjs';
 import { effectiveTraitValue, itemTraitBonus, potenceAutoSuccesses, usesStrengthTrait } from './discipline-effects.mjs';
 
@@ -417,12 +418,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
     if (!['strength','dexterity','stamina'].includes(attr) || !(result.traits || []).includes(`attributes.${attr}`) || blood < 1 || (actor.system.attributes[attr] || 0) + (boosts[attr] || 0) >= 10) {
       ui.notifications.warn('Недостаточно крови или достигнут предел атрибута.'); return null;
     }
-    // A physical-attribute boost persists until its normal expiration; don't
-    // silently treat blood as universally available bonus dice.
-    await actor.update({ 'system.blood.value': blood - 1 });
-    boosts[attr] = (boosts[attr] || 0) + 1;
-    await actor.setFlag('vtm-v20', 'bloodBuffs', boosts);
-    if (game.combat && actor.sheet?._resCombat) actor.sheet._resBloodSpent += 1;
+    if (!(await spendBlood(actor,1,{kind:'buff',attribute:attr,reason:'roll-attribute-boost'}))) return null;
     if ((result.traits || []).includes(`attributes.${attr}`)) result.pool += 1;
     result.label += ` | кровь: +1 ${attr}`;
   }

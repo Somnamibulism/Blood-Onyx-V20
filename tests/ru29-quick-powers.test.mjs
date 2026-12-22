@@ -6,7 +6,7 @@ import {VTM} from '../module/config.mjs';
 import {DISCIPLINES} from '../module/compendiums.mjs';
 import {PATHS} from '../module/paths-data.mjs';
 import {RITUALS} from '../module/rituals-data.mjs';
-let messages=[];
+let messages=[],serial=0;
 globalThis.ui={notifications:{warn:(m)=>messages.push(`warn ${m}`),info:(m)=>messages.push(`info ${m}`)}};
 globalThis.foundry={utils:{escapeHTML:x=>String(x)}};
 globalThis.ChatMessage={getSpeaker:({actor})=>({alias:actor.name}),create:async m=>messages.push(m.content)};
@@ -15,7 +15,7 @@ globalThis.game={user:{id:'test'},vtm:{rollDicePool:async()=>({total:2,outcome:'
 function actor(disc='',level=0,{blood=7,limit=1,other=[]}={}) {
  const items=disc?[{name:disc,type:'discipline',system:{level}},...other]:other;
  const flags={};
- const a={name:'test',system:{blood:{value:blood},bloodPerTurn:limit},items, getFlag:(_,key)=>flags[key],async setFlag(_,key,v){flags[key]=v},async unsetFlag(_,key){delete flags[key]},async update(data){for(const [path,value] of Object.entries(data))if(path==='system.blood.value')this.system.blood.value=value;},
+ const a={id:String(++serial),isOwner:true,name:'test',system:{blood:{value:blood},bloodPerTurn:limit},items, getFlag:(_,key)=>flags[key],async setFlag(_,key,v){flags[key]=v},async unsetFlag(_,key){delete flags[key]},async update(data){for(const [path,value] of Object.entries(data))if(path==='system.blood.value')this.system.blood.value=value;else if(path.startsWith('flags.vtm-v20.'))flags[path.slice(14)]=value;},
  async createEmbeddedDocuments(_,docs){for(const d of docs){const item={...d,delete:async()=>{items.splice(items.indexOf(item),1)}};items.push(item);}return docs;}};
  return a;
 }

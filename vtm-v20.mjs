@@ -1,3 +1,4 @@
+import { registerBloodLedger, spendBlood, bloodRoundState, bloodBudgetLeft } from './module/blood-ledger.mjs';
 import { registerWoundTokenHover } from './module/token-wounds.mjs';
 import { canonicalName } from './module/ru/naming.mjs';
 import './module/onyx-dice.mjs';
@@ -266,7 +267,7 @@ function openLightbox(src, title) {
 Hooks.once('init', () => {
   console.log('VtM V20 | Initializing');
 
-  game.vtm = { rollDicePool, rollAttack, ChargenWizard, openLightbox, populateCompendiums };
+  game.vtm = { rollDicePool, rollAttack, ChargenWizard, openLightbox, populateCompendiums, spendBlood, bloodRoundState, bloodBudgetLeft };
   CONFIG.VTM = VTM;
   registerInitiativeHooks();
   registerCoverStatusEffects();
@@ -656,6 +657,7 @@ Hooks.on('preCreateToken', (document, data) => {
 
 Hooks.once('ready', () => {
   populateCompendiums().catch(error => { console.error('V20 | Library bootstrap failed',error); ui.notifications.error('Не удалось заполнить библиотеки V20. Откройте вкладку Библиотеки и нажмите «Восстановить».'); });
+  registerBloodLedger();
   bindCombatSocketHandlers();
   bindTargetEffectSockets();
   bindInitiativeSocketHandlers();

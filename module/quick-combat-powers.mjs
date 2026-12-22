@@ -1,3 +1,4 @@
+import { spendBlood as transactBlood, bloodBudgetLeft } from './blood-ledger.mjs';
 import { canonicalName } from './ru/naming.mjs';
 
 const scope = 'vtm-v20';
@@ -54,20 +55,16 @@ export function canQuickUse(actor,key) {
   return !!quickPowers[key] && Number.isInteger(Number(level)) && rating(actor,disc)>=Number(level);
 }
 async function spendBlood(actor, amount) {
-  if (!Number.isInteger(amount) || amount<1) return false;
-  if (Number(actor.system.blood?.value||0) < amount) {ui.notifications.warn('Недостаточно крови.');return false;}
-  if (game.combat && actor.sheet?._bloodBudgetLeft?.() < amount) {ui.notifications.warn('Превышен лимит расхода крови за ход.');return false;}
-  await actor.update({'system.blood.value': Number(actor.system.blood.value)-amount});
-  if (game.combat && actor.sheet) actor.sheet._resBloodSpent = (actor.sheet._resBloodSpent || 0) + amount;
-  return true;
+  return !!(await transactBlood(actor,amount,{reason:'quick-power'}));
 }
+
 async function note(actor, title, text) {
   const esc = foundry.utils.escapeHTML;
   await ChatMessage.create({user:game.user.id,speaker:ChatMessage.getSpeaker({actor}),style:CONST.CHAT_MESSAGE_STYLES.OTHER,
     content:`<div class="vtm-roll"><div class="roll-header"><b>${esc(title)}</b></div><p>${esc(text)}</p></div>`});
 }
 async function pickBlood(actor,min=1,max=1,title='Расход крови') {
-  const available = Math.min(Number(actor.system.blood?.value||0),Number(actor.system.bloodPerTurn||1),max);
+  const available = Math.min(Number(actor.system.blood?.value||0),Number(actor.system.bloodPerTurn||1),bloodBudgetLeft(actor),max);
   if(available<min){ui.notifications.warn('Недостаточно доступной крови на ход.');return 0;}
   if(available===min) return min;
   return new Promise(resolve=>new Dialog({title,content:`<p>Кровь: от ${min} до ${available}. Лимит поколения за ход учитывается.</p><input class="onyx-power-blood" type="number" min="${min}" max="${available}" value="${min}"/>`,buttons:{ok:{label:'Применить',callback:el=>resolve(Math.max(min,Math.min(available,parseInt(el[0].querySelector('.onyx-power-blood').value)||min)))},cancel:{label:'Отмена',callback:()=>resolve(0)}},close:()=>resolve(0)}).render(true));

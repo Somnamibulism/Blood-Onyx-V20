@@ -1,3 +1,4 @@
+import { spendBlood } from './blood-ledger.mjs';
 import { canonicalName } from './ru/naming.mjs';
 import { isSheetLocked } from './sheet-lock.mjs';
 import { content as translatedCatalogContent } from './ru/data.mjs';
@@ -84,19 +85,7 @@ export async function confirmAndSpend(actor, costStr, powerName) {
     return false;
   }
 
-  const currentBlood = actor.system.blood?.value || 0;
-  const currentWp = actor.system.willpower?.value || 0;
-  if (bloodSpend > currentBlood || cost.wp > currentWp) {
-    ui.notifications.warn('Ресурсы изменились: недостаточно крови или Воли.'); return false;
-  }
-  if (bloodSpend > 0 && game.combat && actor.sheet?._bloodBudgetLeft?.() < bloodSpend) {
-    ui.notifications.warn('Превышен лимит расхода крови за ход.'); return false;
-  }
-  const updates = {};
-  if (bloodSpend > 0) updates['system.blood.value'] = currentBlood - bloodSpend;
-  if (cost.wp > 0) updates['system.willpower.value'] = currentWp - cost.wp;
-  if (Object.keys(updates).length) await actor.update(updates);
-  if (bloodSpend > 0 && game.combat && actor.sheet) actor.sheet._resBloodSpent = (actor.sheet._resBloodSpent || 0) + bloodSpend;
+  if (!(await spendBlood(actor,bloodSpend,{wp:cost.wp,reason:powerName}))) return false;
 
   if (bloodSpend > 0) {
     if (actor.sheet?.rendered && actor.sheet._playHealAnimation) {
@@ -563,7 +552,7 @@ export class VtmItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
           const cur = actor.system.blood?.value || 0;
           if (cur < healing.cost) return ui.notifications.warn('Недостаточно крови.');
           // Actual deduction and the healed wound are distinct actor updates.
-          await actor.update({ 'system.blood.value': cur - healing.cost });
+          if (!(await spendBlood(actor,healing.cost,{reason:'obeah-corpore-sano'}))) return;
           try {
             const result = await applyTargetEffect({ source: actor, item: this.document, token: picked.token,
               kind: 'heal', amount: healing.amount, damageType: healing.type });

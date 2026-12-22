@@ -1,3 +1,4 @@
+import { spendBlood, bloodBudgetLeft, bloodRoundState, bloodCombatContext } from './blood-ledger.mjs';
 import { rollDisciplinePower } from './item-sheet.mjs';
 import { quickLabel, quickActive, canQuickUse, useQuickPower, rating, cleanupUnavailableClaws } from './quick-combat-powers.mjs';
 import { powerUsesRoll } from './ru/powers.mjs';
@@ -190,7 +191,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   _resExecuted = new Set();
   _resSpent = new Map();
   _resTurnDone = false;
-  _resBloodSpent = 0;
+  get _resBloodSpent() { return bloodRoundState(this.document).spent; }
   _targetingChoice = 'medium';
   _targetingHeadshot = false;
   _targetingDrawer = null;
@@ -681,7 +682,6 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       this._resExecuted = new Set();
       this._resSpent = new Map();
       this._resTurnDone = false;
-      this._resBloodSpent = 0;
     }
 
     // Recover combat phase state from the active combat if we lost it (e.g. sheet was closed and reopened)
@@ -743,7 +743,6 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this._resExecuted = new Set();
         this._resSpent = new Map();
         this._resTurnDone = false;
-        this._resBloodSpent = 0;
       }
     }
     ctx.resolving = !!this._resCombat;
@@ -1370,16 +1369,11 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     });
 
 
-    if (canEdit) el.querySelector('.blood-spend')?.addEventListener('click', () => {
-      const cur = this.document.system.blood.value;
-      if (cur > 0) {
-        this._playHealAnimation();
-        this.document.update({ 'system.blood.value': cur - 1 });
-      }
+    if (canEdit) el.querySelector('.blood-spend')?.addEventListener('click', async () => {
+      if (await spendBlood(this.document,1,{reason:'manual'})) this._playHealAnimation();
     });
-    if (canEdit) el.querySelector('.blood-gain')?.addEventListener('click', () => {
-      const { value, max } = this.document.system.blood;
-      if (value < max) this.document.update({ 'system.blood.value': value + 1 });
+    if (canEdit) el.querySelector('.blood-gain')?.addEventListener('click', async () => {
+      await spendBlood(this.document,1,{kind:'restore',reason:'feeding'});
     });
 
     el.querySelectorAll('.item-open').forEach(btn =>
@@ -3604,7 +3598,6 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (this._declCombat) return; // already in declaration mode
     this._declCombat = combat;
     this._declCombatant = combatant;
-    this._resBloodSpent = 0;
     this._tab = 'combat';
     this.render(true);
   }
@@ -4523,8 +4516,8 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       const actor = this.document;
       const sys = actor.system;
       const perTurn = sys.bloodPerTurn || 1;
-      const bloodLeft = perTurn - this._resBloodSpent;
-      const amount = Math.min(action.heal, bloodLeft);
+      const bloodLeft = bloodBudgetLeft(actor,{excludeActionIndex:idx});
+      let amount = Math.min(action.heal, bloodLeft);
       if (amount <= 0) {
         ui.notifications.warn(`Already spent ${perTurn} blood this turn, cannot heal.`);
         this._markSpent(idx, 0);
@@ -4545,9 +4538,12 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           difficulty: 8,
         });
 
-        if (result?.outcome === 'success') {
+        if (!result) return;
+        if (result.outcome === 'success') {
+          const healed = await this._applyHeal(amount,{actionIndex:idx});
+          if (healed === null) return;
+          amount = healed;
           this._playHealAnimation();
-          await this._applyHeal(amount);
           const sLvls = amount === 1 ? 'one health level' : `${amount} health levels`;
           const sPts = amount === 1 ? 'one blood point' : `${amount} blood points`;
           await ChatMessage.create({
@@ -4556,13 +4552,9 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             style: CONST.CHAT_MESSAGE_STYLES.OTHER,
           });
         } else if (result?.outcome === 'botch') {
-          const totalLoss = amount + 1;
-          const newBlood = Math.max(0, (sys.blood?.value || 0) - totalLoss);
-          const counts = countDamage(sys);
-          const cap = trackSize(sys);
-          counts.bash++;
-          if (counts.agg + counts.leth + counts.bash > cap) counts.bash = Math.max(0, cap - counts.agg - counts.leth);
-          await actor.update({ ...rebuildTrack(sys, counts), 'system.blood.value': newBlood });
+          const paid = await this._payHealing(amount,idx,true);
+          if (!paid) return;
+          const totalLoss = paid.paid;
 
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),
@@ -4570,8 +4562,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             style: CONST.CHAT_MESSAGE_STYLES.OTHER,
           });
         } else {
-          const newBlood = Math.max(0, (sys.blood?.value || 0) - amount);
-          await actor.update({ 'system.blood.value': newBlood });
+          if (!(await this._payHealing(amount,idx,false))) return;
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),
             content: `<div class="vtm-roll failure"><div class="roll-result"><span class="result-fail">${actor.name} failed to heal while acting, losing ${amount} blood with no effect.</span></div></div>`,
@@ -4579,8 +4570,10 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           });
         }
       } else {
+        const healed = await this._applyHeal(amount,{actionIndex:idx});
+        if (healed === null) return;
+        amount = healed;
         this._playHealAnimation();
-        await this._applyHeal(amount);
         const lvls = amount === 1 ? 'one health level' : `${amount} health levels`;
         const pts = amount === 1 ? 'one blood point' : `${amount} blood points`;
         await ChatMessage.create({
@@ -4590,7 +4583,6 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
       }
 
-      this._resBloodSpent += amount;
       this._markSpent(idx, 0);
       this.render();
       return;
@@ -4955,7 +4947,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (picked.cancelled) return false;
     const blood = actor.system.blood;
     const bpt = actor.system.bloodPerTurn || 1;
-    const maxBlood = Math.min(bpt, blood?.value || 0);
+    const maxBlood = Math.min(bpt, blood?.value || 0, bloodBudgetLeft(actor));
     if (maxBlood < 1) {
       ui.notifications.warn('Not enough blood for Taste of Death.');
       return;
@@ -4982,7 +4974,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     });
     if (!spent) return;
 
-    await actor.update({ 'system.blood.value': blood.value - spent });
+    if (!(await spendBlood(actor,spent,{reason:'taste-of-death'}))) return false;
     foundry.audio.AudioHelper.play({
       src: 'systems/vtm-v20/VTM icons/Blood Consumption Sound effect.mp3', volume: 0.6, loop: false
     }, false);
@@ -5194,19 +5186,12 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   _bloodBudgetLeft() {
-    if (!this._resCombat && !this._declCombat) return Infinity;
-    const perTurn = this.document.system.bloodPerTurn || 1;
-    let committed = this._resBloodSpent;
-    // Count declared heal blood that hasn't been executed yet
-    const combatant = this._resCombatant || this._declCombatant;
-    const decl = combatant?.getFlag('vtm-v20', 'declaration');
-    if (decl?.actions) {
-      for (let i = 0; i < decl.actions.length; i++) {
-        const a = decl.actions[i];
-        if (a.heal && !this._resExecuted.has(i)) committed += a.heal;
-      }
-    }
-    return Math.max(perTurn - committed, 0);
+    let left = bloodBudgetLeft(this.document);
+    // Unconfirmed planning is local; confirmed reservations are read from the
+    // combatant by the authoritative transaction handler on every client.
+    if (this._declCombat && !this._declCombatant?.getFlag('vtm-v20','declaration'))
+      left -= this._declActions.reduce((sum,a)=>sum+(Number(a.heal)||0),0);
+    return Math.max(0,left);
   }
 
   _fillBloodBuffDrawer(drawer) {
@@ -5220,7 +5205,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     const inCombat = !!this._resCombat;
     const left = this._bloodBudgetLeft();
-    const atLimit = inCombat && left <= 0;
+    const atLimit = Number.isFinite(left) && left <= 0;
     const round = game.combat?.round || 0;
 
     drawer.innerHTML = `
@@ -5263,7 +5248,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       this._bloodBudgetPanel = null;
     }
 
-    const inCombat = !!(this._declCombat || this._resCombat);
+    const inCombat = !!bloodCombatContext(this.document,game);
     if (!inCombat) {
       if (this._bloodBudgetPanel) {
         this._bloodBudgetPanel.classList.remove('open');
@@ -5280,18 +5265,10 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     const sys = this.document.system;
     const perTurn = sys.bloodPerTurn || 1;
-    const spent = this._resBloodSpent;
-    const left = Math.max(perTurn - spent, 0);
-
-    // Count committed heal blood
-    const decl = this._resCombatant?.getFlag('vtm-v20', 'declaration');
-    let healCommitted = 0;
-    if (decl?.actions) {
-      for (let i = 0; i < decl.actions.length; i++) {
-        if (decl.actions[i].heal && !this._resExecuted.has(i)) healCommitted += decl.actions[i].heal;
-      }
-    }
-    const available = Math.max(perTurn - spent - healCommitted, 0);
+    const state = bloodRoundState(this.document);
+    const spent = state.spent;
+    const available = this._bloodBudgetLeft();
+    const healCommitted = Math.max(0,perTurn - spent - available);
 
     let dots = '';
     for (let i = 0; i < perTurn; i++) {
@@ -5300,47 +5277,18 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       else dots += '<span class="bp-dot available"></span>';
     }
 
-    const healNote = healCommitted ? `, ${healCommitted} for healing` : '';
+    const healNote = healCommitted ? `, на лечение: ${healCommitted}` : '';
     this._bloodBudgetPanel.innerHTML = `
-      <div class="bp-header"><i class="fas fa-tint"></i> Blood / Turn</div>
+      <div class="bp-header"><i class="fas fa-tint"></i> Кровь / раунд</div>
       <div class="bp-dots">${dots}</div>
-      <div class="bp-count">${available} available${healNote}</div>
+      <div class="bp-count">${available} доступно${healNote}${state.exemptSpent ? ` · Стремительность вне лимита: ${state.exemptSpent}` : ''}</div>
     `;
 
     this._bloodBudgetPanel.classList.add('open');
   }
 
   async _bloodBuffAdd(attr) {
-    const actor = this.document;
-    const sys = actor.system;
-    const base = sys.attributes[attr] || 0;
-    const buffs = foundry.utils.deepClone(actor.getFlag('vtm-v20', 'bloodBuffs') || {});
-    const current = buffs[attr] || 0;
-    const total = base + current;
-
-    if (total >= 10) return ui.notifications.warn('Атрибут не может превышать 10.');
-    if ((sys.blood?.value || 0) < 1) return ui.notifications.warn('Недостаточно крови для усиления.');
-
-    const inCombat = !!(this._resCombat || this._declCombat);
-    if (inCombat && this._bloodBudgetLeft() <= 0) {
-      return ui.notifications.warn(`No blood budget left this turn.`);
-    }
-
-    // One atomic actor update instead of 2-3 setFlag calls. Each flag update
-    // used to render this entire 7-tab sheet and rebuild the drawer again.
-    buffs[attr] = current + 1;
-    const updates = {
-      'system.blood.value': (sys.blood.value || 0) - 1,
-      'flags.vtm-v20.bloodBuffs': buffs,
-    };
-    const freeLimit = (sys.traitMax || 5) + 1;
-    if (base + current + 1 > freeLimit && game.combat) {
-      const decay = foundry.utils.deepClone(actor.getFlag('vtm-v20', 'bloodBuffDecay') || {});
-      decay[attr] = game.combat.round || 1;
-      updates['flags.vtm-v20.bloodBuffDecay'] = decay;
-    }
-    await actor.update(updates);
-    if (inCombat) this._resBloodSpent++;
+    await spendBlood(this.document,1,{kind:'buff',attribute:attr,reason:'physical-attribute'});
   }
 
   async _bloodBuffRemove(attr) {
@@ -5428,9 +5376,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (inCombat && this._bloodBudgetLeft() <= 0) {
           return ui.notifications.warn('На этот ход лимит расхода крови уже исчерпан.');
         }
-        await actor.update({ 'system.blood.value': blood.value - 1 });
-        await actor.setFlag('vtm-v20', 'activeDisciplines', [...active, key]);
-        if (inCombat) this._resBloodSpent++;
+        if (!(await spendBlood(actor,1,{kind:'activation',power:'potence',reason:'potence'}))) return;
         this._playHealAnimation();
         ui.notifications.info(`${item.name} activated: ${item.system.level} automatic successes on Strength rolls.`);
       } else {
@@ -5503,13 +5449,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (inCombat && this._bloodBudgetLeft() <= 0) {
       return ui.notifications.warn('На этот ход лимит расхода крови уже исчерпан.');
     }
-    await actor.update({ 'system.blood.value': blood.value - 1 });
-    await actor.setFlag('vtm-v20', choice === 'burst' ? 'celerityBurst' : 'celerityActions', true);
-    const active = actor.getFlag('vtm-v20', 'activeDisciplines') || [];
-    if (!active.includes('celerity')) {
-      await actor.setFlag('vtm-v20', 'activeDisciplines', [...active, 'celerity']);
-    }
-    if (inCombat) this._resBloodSpent++;
+    if (!(await spendBlood(actor,1,{kind:'activation',power:choice === 'burst' ? 'celerityBurst' : 'celerityActions',reason:'celerity-homebrew'}))) return;
     this._playHealAnimation();
     if (choice === 'burst') {
       ui.notifications.info(inCombat
@@ -5595,12 +5535,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     });
     if (!Number.isInteger(n) || n < 1 || n > cel || n > (actor.system.blood?.value || 0) || !this._declCombat || this._declCombatant?.getFlag('vtm-v20', 'declaration')) return;
 
-    await actor.update({ 'system.blood.value': actor.system.blood.value - n });
-    await actor.setFlag('vtm-v20', 'celerityRawActions', n);
-    const active = actor.getFlag('vtm-v20', 'activeDisciplines') || [];
-    if (!active.includes('celerity')) {
-      await actor.setFlag('vtm-v20', 'activeDisciplines', [...active, 'celerity']);
-    }
+    if (!(await spendBlood(actor,n,{kind:'celerityRaw',reason:'celerity-extra-actions'}))) return;
     this._playHealAnimation();
     ui.notifications.info(`Celerity: ${n} extra action${n > 1 ? 's' : ''} this round for ${n} blood.`);
     this.render();
@@ -5919,8 +5854,8 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return;
     }
 
+    if ((await this._applyHeal(amount)) === null) return;
     this._playHealAnimation();
-    await this._applyHeal(amount);
 
     const lvls = amount === 1 ? 'one health level' : `${amount} health levels`;
     const pts = amount === 1 ? 'one blood point' : `${amount} blood points`;
@@ -5966,10 +5901,10 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       difficulty: 8,
     });
 
-    if (result?.outcome === 'success') {
+    if (!result) return;
+    if (result.outcome === 'success') {
+      if ((await this._applyHeal(amount)) === null) return;
       this._playHealAnimation();
-      await this._applyHeal(amount);
-      if (inCombat) this._resBloodSpent += amount;
       const sLvls = amount === 1 ? 'one health level' : `${amount} health levels`;
       const sPts = amount === 1 ? 'one blood point' : `${amount} blood points`;
       await ChatMessage.create({
@@ -5978,14 +5913,9 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         style: CONST.CHAT_MESSAGE_STYLES.OTHER,
       });
     } else if (result?.outcome === 'botch') {
-      const totalLoss = amount + 1;
-      const newBlood = Math.max(0, blood - totalLoss);
-      const counts = countDamage(sys);
-      const cap = trackSize(sys);
-      counts.bash++;
-      if (counts.agg + counts.leth + counts.bash > cap) counts.bash = Math.max(0, cap - counts.agg - counts.leth);
-      await actor.update({ ...rebuildTrack(sys, counts), 'system.blood.value': newBlood });
-      if (inCombat) this._resBloodSpent += totalLoss;
+      const paid = await this._payHealing(amount,undefined,true);
+      if (!paid) return;
+      const totalLoss = paid.paid;
 
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
@@ -5993,9 +5923,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         style: CONST.CHAT_MESSAGE_STYLES.OTHER,
       });
     } else {
-      const newBlood = Math.max(0, blood - amount);
-      await actor.update({ 'system.blood.value': newBlood });
-      if (inCombat) this._resBloodSpent += amount;
+      if (!(await this._payHealing(amount,undefined,false))) return;
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
         content: `<div class="vtm-roll failure"><div class="roll-result"><span class="result-fail">${actor.name} failed to heal while acting, losing ${amount} blood with no effect.</span></div></div>`,
@@ -6005,24 +5933,21 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   // Remove `amount` normal levels (lethal first, then bashing) and spend the blood
-  async _applyHeal(amount) {
-    const actor = this.document;
-    let { bash, leth, agg } = countDamage(actor.system);
+  _healingRequestId(actionIndex) {
+    if (!Number.isInteger(actionIndex)) return undefined;
+    const context=bloodCombatContext(this.document,game);
+    return context ? `heal:${context.combatId}:${context.round}:${context.combatant.id}:${actionIndex}` : undefined;
+  }
 
-    let healed = 0;
-    for (let i = 0; i < amount; i++) {
-      if (leth > 0) leth--;
-      else if (bash > 0) bash--;
-      else break;
-      healed++;
-    }
+  async _payHealing(amount,actionIndex,botch=false) {
+    return spendBlood(this.document,amount,{kind:'healFailure',botch,actionIndex,
+      requestId:this._healingRequestId(actionIndex),reason:'healing-attempt'});
+  }
 
-    const newBlood = Math.max(0, (actor.system.blood.value || 0) - healed);
-    await actor.update({
-      ...rebuildTrack(actor.system, { bash, leth, agg }),
-      'system.blood.value': newBlood,
-    });
-    return healed;
+  async _applyHeal(amount,{actionIndex}={}) {
+    const paid=await spendBlood(this.document,amount,{kind:'heal',actionIndex,
+      requestId:this._healingRequestId(actionIndex),reason:'healing'});
+    return paid ? paid.healed : null;
   }
 
   _healAmountDialog(max) {

@@ -1,0 +1,4 @@
+Blood Onyx V20 ru.37
+Durable shared blood spending per combat/round; elected-GM serialized transactions and idempotent receipts.
+334 tests passing, including 46 new behavior scenarios. Syntax and installer checked.
+New build not deployed to live Foundry; see BLOOD-LEDGER-RU.37.md.

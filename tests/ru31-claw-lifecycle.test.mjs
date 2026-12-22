@@ -16,12 +16,12 @@ function makeActor(disciplineLevel=2) {
   const items=[{id:'protean',name:'Превращение',type:'discipline',system:{level:disciplineLevel}}];
   const flags = {};
   let counter=0;
-  const actor={type:'vampire',uuid:'Actor.claws.test',name:'Гангрел',items,system:{blood:{value:7},bloodPerTurn:1},
+  const actor={isOwner:true,type:'vampire',uuid:'Actor.claws.test',name:'Гангрел',items,system:{blood:{value:7},bloodPerTurn:1},
     getFlag:(_scope,key)=>flags[key],
     setFlag:async(_scope,key,value)=>{flags[key]=value;},
     async deleteEmbeddedDocuments(_type,ids){for(const id of ids){const at=items.findIndex(i=>i.id===id);if(at>=0)items.splice(at,1);}},
     async createEmbeddedDocuments(_type,docs){const created=docs.map(d=>({id:'new-'+(++counter),...d}));items.push(...created);return created;},
-    async update(data){if(data['system.blood.value']!==undefined) this.system.blood.value=data['system.blood.value'];},
+    async update(data){if(data['system.blood.value']!==undefined) this.system.blood.value=data['system.blood.value'];for(const[k,v]of Object.entries(data))if(k.startsWith('flags.vtm-v20.'))flags[k.slice(14)]=v;},
   };
   return actor;
 }

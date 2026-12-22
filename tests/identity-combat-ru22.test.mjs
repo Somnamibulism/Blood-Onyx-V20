@@ -8,7 +8,7 @@ const roll = read('templates/roll-dialog.hbs');
 const dice = read('module/dice.mjs');
 const system = JSON.parse(read('system.json'));
 test('Russian build has new UI and preserves Foundry 13 format',()=>{
-  assert.equal(system.version,'1.2.0-ru.36');
+  assert.equal(system.version,'1.2.0-ru.37');
   assert.ok(system.styles.includes('styles/identity-combat-ru22.css'));
   assert.ok(system.styles.includes('styles/glass-sheet-ru15.css'));
   assert.ok(system.styles.includes('styles/quick-powers-ru29.css'));
@@ -44,6 +44,6 @@ test('Blood Buff is named and its activation is atomic',()=>{
   assert.match(sheet,/Усилить кровью/);
   assert.match(sheet,/blood-buff-explain/);
   const method=sheet.split('async _bloodBuffAdd(attr) {')[1].split('async _bloodBuffRemove(attr) {')[0];
-  assert.match(method,/await actor\.update\(updates\)/);
+  assert.match(method,/await spendBlood\(this\.document,1,\{kind:'buff'/);
   assert.doesNotMatch(method,/await actor\.setFlag/);
 });

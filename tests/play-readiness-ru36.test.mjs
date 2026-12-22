@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const callbacks = {};
+let serial=0;
 globalThis.Hooks = {on:(key,fn)=>(callbacks[key]??=[]).push(fn), once:(key,fn)=>(callbacks[key]??=[]).push(fn)};
 class Base {}
 class Field {constructor(...args) {this.args=args;}}
-globalThis.foundry = {utils:{deepClone:structuredClone,randomID:()=> 'qa'},data:{fields:new Proxy({},{get:()=>Field})},abstract:{TypeDataModel:Base},applications:{api:{ApplicationV2:Base,HandlebarsApplicationMixin:x=>x},sheets:{ActorSheetV2:Base,ItemSheetV2:Base}}};
+globalThis.foundry = {utils:{deepClone:structuredClone,randomID:()=> String(++serial)},data:{fields:new Proxy({},{get:()=>Field})},abstract:{TypeDataModel:Base},applications:{api:{ApplicationV2:Base,HandlebarsApplicationMixin:x=>x},sheets:{ActorSheetV2:Base,ItemSheetV2:Base}}};
 const warnings=[];
 globalThis.ui={notifications:{warn:x=>warnings.push(x),info:()=>{},error:()=>{}}};
 globalThis.CONST={CHAT_MESSAGE_STYLES:{OTHER:0}};
@@ -23,12 +24,14 @@ function flags(initial={}) {
 function actor({cel=0,wounds=0,extraFlags={},items=[]}={}) {
  const list=[...items,...(cel?[{type:'discipline',name:'Стремительность',system:{level:cel}}]:[])];
  list.get=id=>list.find(x=>x.id===id);
- return {...flags(extraFlags),id:'qa',name:'QA',type:'vampire',items:list,system:{attributes:{strength:3,dexterity:3,stamina:3,wits:2},abilities:{firearms:5,brawl:3,athletics:3,melee:3},blood:{value:10},woundPenalty:wounds},async update(data){if ('system.blood.value' in data)this.system.blood.value=data['system.blood.value'];}};
+ const id=String(++serial);
+ const a={...flags(extraFlags),id,uuid:`Actor.${id}`,isOwner:true,testUserPermission:()=>true,name:'QA',type:'vampire',items:list,system:{attributes:{strength:3,dexterity:3,stamina:3,wits:2},abilities:{firearms:5,brawl:3,athletics:3,melee:3},blood:{value:10},woundPenalty:wounds},async update(data){if ('system.blood.value' in data)this.system.blood.value=data['system.blood.value'];for(const[k,v]of Object.entries(data))if(k.startsWith('flags.vtm-v20.'))this.flags[k.slice(14)]=v;}};
+ game.actors ||= new Map(); game.actors.set(id,a); return a;
 }
 function cb(id,a,initial={}) {return {...flags(initial),id,name:id,actor:a,initiative:15,defeated:false};}
 function combat(combatants,initial={}) {
  const entries=[...combatants];entries.get=id=>entries.find(c=>c.id===id);entries.contents=entries;
- return {...flags(initial),id:'encounter',combatants:entries,turns:entries,async update(data){for(const [k,v]of Object.entries(data)){if(k.startsWith('flags.vtm-v20.'))this.flags[k.slice(14)]=v;else this[k]=v;}},async updateEmbeddedDocuments(type,updates){for(const data of updates){const c=entries.get(data._id);for(const[k,v]of Object.entries(data)){if(k.startsWith('flags.vtm-v20.'))c.flags[k.slice(14)]=v;else c[k]=v;}}}};
+ return {...flags(initial),id:'encounter',round:1,started:true,combatants:entries,turns:entries,async update(data){for(const [k,v]of Object.entries(data)){if(k.startsWith('flags.vtm-v20.'))this.flags[k.slice(14)]=v;else this[k]=v;}},async updateEmbeddedDocuments(type,updates){for(const data of updates){const c=entries.get(data._id);for(const[k,v]of Object.entries(data)){if(k.startsWith('flags.vtm-v20.'))c.flags[k.slice(14)]=v;else c[k]=v;}}}};
 }
 function sheet(a=actor()) {
  const s=new VampireSheet();s.document=a;s.render=()=>{};s.element={querySelector:()=>null};s._saveAllocations=()=>{};s._endDeclaration=()=>{};
@@ -184,6 +187,7 @@ test('captured Willpower action remains immune to wound penalties',async()=>{
 });
 
 test('capturing a discipline retains its stable item and power reference',()=>{
+ game.users.activeGM=null;
  const s=sheet();VampireSheet.DEFAULT_OPTIONS.actions.declAddAction.call(s);
  game.vtm._captureAction({pool:5,woundPenalty:-1,traits:['attributes.manipulation','abilities.occult'],powerRef:{itemId:'discipline',key:'lvl2'},label:'Power'});
  assert.deepEqual(s._declActions[0].powerRef,{itemId:'discipline',key:'lvl2'});assert.equal(s._declActions[0].capturedWoundPenalty,-1);
@@ -212,19 +216,19 @@ test('cost confirmation rechecks resources changed while the dialog was open',as
 });
 
 test('a discipline cannot spend beyond the remaining generation budget',async()=>{
- const {confirmAndSpend}=await import('../module/item-sheet.mjs');const a=actor();a.sheet={_bloodBudgetLeft:()=>0};game.combat={};
+ const {confirmAndSpend}=await import('../module/item-sheet.mjs');const a=actor({extraFlags:{bloodLedger:{version:1,revision:1,scopes:{'encounter:1':{round:1,spent:1}},freeReceipts:{}}}});game.user.isGM=true;game.combat=combat([cb('x',a)]);
  globalThis.Dialog=class {constructor(data){this.data=data;}render(){this.data.buttons.yes.callback();return this;}};
  try {assert.equal(await confirmAndSpend(a,'1 blood','test'),false);assert.equal(a.system.blood.value,10);}finally {game.combat=null;}
 });
 
 test('successful discipline costs debit both blood and the round budget',async()=>{
- const {confirmAndSpend}=await import('../module/item-sheet.mjs');const a=actor();a.sheet={rendered:true,_playHealAnimation:()=>{},_bloodBudgetLeft:()=>1,_resBloodSpent:0};game.combat={};
+ const {confirmAndSpend}=await import('../module/item-sheet.mjs');const a=actor();a.sheet={rendered:true,_playHealAnimation:()=>{}};game.user.isGM=true;game.combat=combat([cb('x',a)]);
  globalThis.Dialog=class {constructor(data){this.data=data;}render(){this.data.buttons.yes.callback();return this;}};
- try {assert.equal(await confirmAndSpend(a,'1 blood','test'),true);assert.equal(a.system.blood.value,9);assert.equal(a.sheet._resBloodSpent,1);}finally {game.combat=null;}
+ try {assert.equal(await confirmAndSpend(a,'1 blood','test'),true);assert.equal(a.system.blood.value,9);assert.equal(a.flags.bloodLedger.scopes['encounter:1'].spent,1);}finally {game.combat=null;}
 });
 
 test('quick powers also share the remaining generation budget',async()=>{
- const {useQuickPower}=await import('../module/quick-combat-powers.mjs');const a=actor({items:[{type:'discipline',name:'Protean',system:{level:2}}]});a.sheet={_bloodBudgetLeft:()=>0};game.combat={};
+ const {useQuickPower}=await import('../module/quick-combat-powers.mjs');const a=actor({items:[{type:'discipline',name:'Protean',system:{level:2}}]});a.flags.bloodLedger={version:1,revision:1,scopes:{'encounter:1':{round:1,spent:1}},freeReceipts:{}};game.user.isGM=true;game.combat=combat([cb('x',a)]);
  try {assert.equal(await useQuickPower(a,'protean:lvl2'),false);assert.equal(a.system.blood.value,10);}finally {game.combat=null;}
 });
 
@@ -239,4 +243,25 @@ test('rerolling initiative twice in the same round still applies bonuses once',(
  try {callbacks.updateCombatant[0](c,{initiative:10});assert.equal(updates[0].initiative,11);
  callbacks.updateCombatant[0](c,{initiative:11,flags:{'vtm-v20':{initPatched:true}}});assert.equal(updates.length,1);
  }finally{game.user={id:'qa',isGM:false};}
+});
+
+test('real sheet blood buffs use the durable budget after reopening the sheet',async()=>{
+ game.users.activeGM=null;game.user={id:'qa',isGM:true};const a=actor();const s=sheet(a);game.combat=s._declCombat;
+ try {await s._bloodBuffAdd('strength');assert.equal(a.system.blood.value,9);assert.equal(a.flags.bloodBuffs.strength,1);
+ const reopened=sheet(a);assert.equal(reopened._resBloodSpent,1);assert.equal(reopened._bloodBudgetLeft(),0);
+ await reopened._bloodBuffAdd('dexterity');assert.equal(a.system.blood.value,9);assert.equal(a.flags.bloodBuffs.dexterity,undefined);
+ reopened._declCombat=null;reopened.startDeclaration(game.combat,s._declCombatant);assert.equal(reopened._resBloodSpent,1);
+ }finally{game.combat=null;}
+});
+
+test('resource panel displays persisted spending and exempt Celerity separately',()=>{
+ const a=actor({extraFlags:{bloodLedger:{version:1,revision:1,scopes:{'encounter:1':{round:1,spent:1,exemptSpent:2}},freeReceipts:{}}}});
+ const s=sheet(a);game.combat=s._declCombat;s._bloodBudgetPanel={isConnected:true,classList:{add(){},remove(){}},innerHTML:''};
+ try{s._syncBloodBudgetPanel();assert.match(s._bloodBudgetPanel.innerHTML,/0 доступно/);assert.match(s._bloodBudgetPanel.innerHTML,/Стремительность вне лимита: 2/);assert.doesNotMatch(s._bloodBudgetPanel.innerHTML,/Infinity/);}finally{game.combat=null;}
+});
+
+test('combatant reservation and round changes refresh an open resource sheet',async()=>{
+ const {registerBloodLedger}=await import('../module/blood-ledger.mjs');game.socket.on=()=>{};registerBloodLedger();
+ let renders=0;const a=actor();a.sheet={rendered:true,render:()=>renders++};
+ callbacks.updateCombatant.at(-1)({actor:a});callbacks.updateCombat.at(-1)(combat([cb('x',a)]),{round:2});assert.equal(renders,2);
 });
