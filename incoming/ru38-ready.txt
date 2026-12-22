@@ -1,0 +1,4 @@
+Blood Onyx V20 ru.38
+Remove explicit remaining resource balances from new activation/roll chat, and private before/after health snapshots from public damage reports.
+350 tests pass, including 16 new privacy checks; syntax and installer verified.
+Existing chat history is not rewritten; new build not deployed to live user world.

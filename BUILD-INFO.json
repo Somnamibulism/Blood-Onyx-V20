@@ -2,11 +2,11 @@
   "upstream": "https://github.com/The-Final-Artificer/Foundry-VTM-V20",
   "upstream_version": "1.2.0",
   "upstream_commit": "662959bfb459b3c4bbff164977b39c40ab4c5427",
-  "build_version": "1.2.0-ru.37",
+  "build_version": "1.2.0-ru.38",
   "date": "2026-12-22",
   "foundry_target": "13",
   "foundry_runtime_tested": false,
-  "autonomous_tests": 334,
+  "autonomous_tests": 350,
   "changes": [
     "Тема 3D-кубиков «Кровавый оникс»: черный дым, красные цифры, кастомная текстура смолы",
     "Настоящий полет и физика броска через Dice So Nice! 5.3.4 в Foundry 13",
@@ -59,11 +59,12 @@
     "ru.34: черное полупрозрачное стекло, русификация, выбор оружия для манёвров, блокировка ручных правок при закрытом замке",
     "ru.35: каталог оружия, ритуалов и остальных библиотек заполняется даже при закрытом замке; просмотр и поиск разрешены, добавление требует разблокировки; проверка замка повторяется перед импортом.",
     "ru.36: экономика действий, порядок дополнительных действий, инициатива, нулевые пулы, стоимость и повторное исполнение дисциплин, рабочие множественные выстрелы, безопасная инициализация уведомлений; 288 тестов.",
-    "ru.37: общий сохраняемый расход крови, атомарные платежи у активной ведущей, защита от повторной доставки и параллельного перерасхода, сохранение исключения RAW-Стремительности; 334 теста."
+    "ru.37: общий сохраняемый расход крови, атомарные платежи у активной ведущей, защита от повторной доставки и параллельного перерасхода, сохранение исключения RAW-Стремительности; 334 теста.",
+    "ru.38: остатки крови и Воли убраны из новых сообщений; точные снимки здоровья не публикуются; 16 новых проверок приватности, 350 тестов всего."
   ],
-  "version": "1.2.0-ru.37",
-  "notes": "ru.37: durable per-combat, per-round blood ledger, elected-GM serial transactions, idempotent receipts; 334 tests, including 46 new tests. New build not deployed to live world.",
-  "source_commit": "6aed6f71e2e6f9b8204d6866b8dcaf5d3a095829",
+  "version": "1.2.0-ru.38",
+  "notes": "ru.38: no explicit remaining resource balances in new activation/roll chat; public health summaries omit before/after snapshots. 350 tests incl. 16 new privacy checks. Not deployed to live world.",
+  "source_commit": "3f93b13f1a15ed9869a1a3dbe04fe100f554522b",
   "runtime_audit": {
     "foundry": "13.351",
     "installed_system": "1.2.0-ru.34",

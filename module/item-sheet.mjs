@@ -100,7 +100,7 @@ export async function confirmAndSpend(actor, costStr, powerName) {
   return true;
 }
 
-async function whisperActivation(actor, powerName, detail, costStr, showActivated = true) {
+export async function whisperActivation(actor, powerName, detail, costStr, showActivated = true) {
   const pFlags = actor.getFlag('vtm-v20', 'portrait') || {};
   let portraitStyle = '';
   if ((pFlags.scale ?? 1) > 1 || pFlags.offX || pFlags.offY) {
@@ -111,8 +111,8 @@ async function whisperActivation(actor, powerName, detail, costStr, showActivate
   const cost = parseCost(costStr);
   if (cost) {
     const parts = [];
-    if (cost.blood) parts.push(`${cost.blood} blood spent (${actor.system.blood?.value ?? 0} remaining)`);
-    if (cost.wp) parts.push(`${cost.wp} Willpower spent (${actor.system.willpower?.value ?? 0} remaining)`);
+    if (cost.blood) parts.push(`${cost.blood} blood spent`);
+    if (cost.wp) parts.push(`${cost.wp} Willpower spent`);
     costLine = parts.join(', ');
   }
   const html = `<div class="vtm-roll">

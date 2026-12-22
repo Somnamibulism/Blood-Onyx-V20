@@ -1,4 +1,5 @@
 // Find an active player who owns this actor (prefer non-GM so dice match the player's theme)
+import { publicResourceBasis } from './chat-privacy.mjs';
 import { spendBlood } from './blood-ledger.mjs';
 import { blindedDifficulty } from './status-effects.mjs';
 import { effectiveTraitValue, itemTraitBonus, potenceAutoSuccesses, usesStrengthTrait } from './discipline-effects.mjs';
@@ -280,7 +281,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
             }
 
             let rollLabel = parts.join(' + ') || label;
-            if (bloodCapped) rollLabel += ` | capped by blood pool (${actor.system.blood.value})`;
+            if (bloodCapped) rollLabel += ' | применено ограничение Самоконтроля';
             resolve({
               pool: total,
               difficulty: diff,
@@ -485,7 +486,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
     powerMeta: powerMeta ? {
       caster: actor.name,
       target: powerMeta.target ?? 'Без цели',
-      basis: powerMeta.basis ?? 'Из карточки силы',
+      basis: publicResourceBasis(powerMeta.basis ?? 'Из карточки силы'),
       note: powerMeta.note ?? '',
       successesBeforeOnes: dice.filter(d => d.status === 'success' || d.status === 'crit').length + dice.filter(d => d.status === 'crit').length,
       ones,

@@ -1,3 +1,5 @@
+import { publicResourceBasis } from '../chat-privacy.mjs';
+
 // Deterministic presentation helpers for public V20 discipline auditing.
 export function powerRollMetrics(roll) {
   const dice=Array.isArray(roll?.dice)?roll.dice:[];
@@ -21,7 +23,7 @@ export function powerAuditData({actorName, targetName, discipline, power, prepar
   const outcome=resistedOutcome(attack,defense);
   const activationFailed=metrics.outcome!=='success';
   return {actorName:actorName||'',targetName:targetName||'Без цели',discipline:discipline||'',power:power||'',
-    difficulty:attack?.difficulty ?? prepared?.power?.difficulty ?? 6,basis:prepared?.audit?.difficultyBasis||'',
+    difficulty:attack?.difficulty ?? prepared?.power?.difficulty ?? 6,basis:publicResourceBasis(prepared?.audit?.difficultyBasis),
     note:prepared?.audit?.note||'',threshold:prepared?.audit?.threshold??null,
     pool:metrics.values.length,metrics,defense:resist,
     resistance:prepared?.audit?.resistance||null,resistancePending,

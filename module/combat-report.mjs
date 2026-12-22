@@ -1,5 +1,6 @@
 // Audit helpers: these functions only inspect dice/actors and prepare chat output.
 // They never roll dice, change the outcome, or edit actor data.
+import { publicHealthAudit } from './chat-privacy.mjs';
 import { countDamage, trackSize } from './health-track.mjs';
 const damageNames = Object.freeze({
   bashing: 'ударный', lethal: 'летальный', aggravated: 'аггравированный',
@@ -67,6 +68,7 @@ export function healthChangeAudit({ before, after, requested = 0, remote = false
 }
 
 export function buildDamageReport(data = {}) {
+  data = {...data, healthAudit: publicHealthAudit(data.healthAudit)};
   const steps = [];
   const totalDamage = Math.max(0, asNumber(data.dmgSuccesses));
   const soaked = Math.max(0, asNumber(data.soakSuccesses));
@@ -130,8 +132,6 @@ export function buildDamageReport(data = {}) {
     };
   }
   if (data.healthAudit) {
-    steps.push({ label: 'Здоровье до', text: `${defender}: ${data.healthAudit.before}` });
-    steps.push({ label: 'Здоровье после', text: `${defender}: ${data.healthAudit.after}; ${data.healthAudit.diff || 'изменение неизвестно'}.` });
     steps.push({ label: 'Подтверждение записи', text: data.healthAudit.note });
   } else {
     steps.push({ label: 'Изменение листа', text: 'Снимок здоровья до/после отсутствует: в этом источнике отображается расчёт, но фактическая запись не проверена.' });
@@ -154,6 +154,7 @@ export function buildDamageReport(data = {}) {
 }
 
 export async function renderDamageCard(data) {
+  data = {...data, healthAudit: publicHealthAudit(data.healthAudit)};
   return renderTemplate('systems/vtm-v20/templates/damage-card.hbs', {
     ...data,
     detailedReport: buildDamageReport(data),
