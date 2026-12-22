@@ -1052,7 +1052,7 @@ export async function rollDefense(msg) {
     decl.actions.forEach((a, i) => {
       if (a.aborted) return;
       if (a.defense && types[a.defense]) {
-        const alloc = a.alloc || 1;
+        const alloc = a.alloc ?? 0;
         const spent = defLedger[i] || 0;
         const remaining = alloc - spent;
         if (remaining > 0) {
@@ -1090,7 +1090,7 @@ export async function rollDefense(msg) {
     const defCount = combatant?.getFlag('vtm-v20', 'fullDefCount') || 0;
     const btnEntries = Object.entries(types).map(([key, d]) => {
       const sl = game.i18n.localize(`VTM.${d.skill.charAt(0).toUpperCase() + d.skill.slice(1)}`);
-      return [key, `${d.label} (Dex + ${sl}) [${Math.max(baseFor(key) - defCount, 1)} dice]`];
+      return [key, `${d.label} (Dex + ${sl}) [${actionDiceCount(baseFor(key) - defCount)} dice]`];
     });
     btnEntries.push(['none', 'No Defense']);
 
@@ -1112,8 +1112,9 @@ export async function rollDefense(msg) {
     if (choice) {
       // Re-read the count in case another attack card was answered meanwhile
       const cur = combatant?.getFlag('vtm-v20', 'fullDefCount') || 0;
-      pool = Math.max(baseFor(choice) - cur, 1);
-      if (combatant) await combatant.setFlag('vtm-v20', 'fullDefCount', cur + 1);
+      pool = actionDiceCount(baseFor(choice) - cur);
+      if (!pool) { ui.notifications.warn('Полная защита: доступные кубики закончились.'); choice = null; }
+      if (combatant && choice) await combatant.setFlag('vtm-v20', 'fullDefCount', cur + 1);
     }
 
   } else if (declaredDefenses.length || abortableActions.length) {

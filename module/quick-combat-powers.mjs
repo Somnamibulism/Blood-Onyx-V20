@@ -56,7 +56,9 @@ export function canQuickUse(actor,key) {
 async function spendBlood(actor, amount) {
   if (!Number.isInteger(amount) || amount<1) return false;
   if (Number(actor.system.blood?.value||0) < amount) {ui.notifications.warn('Недостаточно крови.');return false;}
+  if (game.combat && actor.sheet?._bloodBudgetLeft?.() < amount) {ui.notifications.warn('Превышен лимит расхода крови за ход.');return false;}
   await actor.update({'system.blood.value': Number(actor.system.blood.value)-amount});
+  if (game.combat && actor.sheet) actor.sheet._resBloodSpent = (actor.sheet._resBloodSpent || 0) + amount;
   return true;
 }
 async function note(actor, title, text) {
@@ -70,7 +72,7 @@ async function pickBlood(actor,min=1,max=1,title='Расход крови') {
   if(available===min) return min;
   return new Promise(resolve=>new Dialog({title,content:`<p>Кровь: от ${min} до ${available}. Лимит поколения за ход учитывается.</p><input class="onyx-power-blood" type="number" min="${min}" max="${available}" value="${min}"/>`,buttons:{ok:{label:'Применить',callback:el=>resolve(Math.max(min,Math.min(available,parseInt(el[0].querySelector('.onyx-power-blood').value)||min)))},cancel:{label:'Отмена',callback:()=>resolve(0)}},close:()=>resolve(0)}).render(true));
 }
-export async function useQuickPower(actor, key) {
+export async function useQuickPower(actor, key, options = {}) {
   if (!canQuickUse(actor,key)) {ui.notifications.warn('Эта сила не изучена.');return false;}
   if(key==='protean:lvl2') {
     const existing=clawItem(actor);
@@ -90,7 +92,7 @@ export async function useQuickPower(actor, key) {
   if(key==='obtenebration:lvl3') {
     if(quickActive(actor,key)){await actor.unsetFlag(scope,'onyxTentacles');ui.notifications.info('Щупальца рассеялись.');return true;}
     if(Number(actor.system.blood?.value||0)<1){ui.notifications.warn('Недостаточно крови.');return false;}
-    const result=await game.vtm.rollDicePool(actor,{trait:'attributes.manipulation',trait2:'abilities.occult',difficulty:7,label:'Руки Бездны · призыв (V20)'});
+    const result=await game.vtm.rollDicePool(actor,{trait:'attributes.manipulation',trait2:'abilities.occult',difficulty:7,label:'Руки Бездны · призыв (V20)',poolOverride:options.poolOverride??null,powerRef:{quickKey:key}});
     if(!result)return false; // Cancelling the dice dialog is free.
     if(!(await spendBlood(actor,1)))return false;
     const successes=Math.max(0,Number(result?.total||0));
@@ -121,7 +123,7 @@ export async function useQuickPower(actor, key) {
     // Keep the original attack engine untouched; the GM handles dodge/soak from the chat receipt.
     const blood=await pickBlood(actor,1,Math.min(20,actor.system.blood?.value||0),'Всесожжение: сила огня');
     if(!blood)return false;
-    const result=await game.vtm.rollDicePool(actor,{trait:'attributes.dexterity',trait2:'abilities.occult',difficulty:6,label:'Всесожжение · Ловкость + Оккультизм (V20)'});
+    const result=await game.vtm.rollDicePool(actor,{trait:'attributes.dexterity',trait2:'abilities.occult',difficulty:6,label:'Всесожжение · Ловкость + Оккультизм (V20)',poolOverride:options.poolOverride??null,powerRef:{quickKey:key}});
     if(!result)return false; // Cancelling the dice dialog is free.
     if(!(await spendBlood(actor,blood)))return false;
     await note(actor,'Всесожжение',`Затрачено крови: ${blood}. Попадание: ${Number(result?.total||0)>0?'успех в проверке атаки; цель может уклониться':'атака не попала'}. При подтверждённом попадании: ${blood} уровн. аггравированного урона (НЕ кубиков) до поглощения. Цель проверяет Ротшрек как от обычного пламени той же величины. Ведущий разрешает уклонение и поглощение.`);

@@ -81,9 +81,15 @@ Hooks.on('renderChatMessageHTML',(message,html)=>{
 Hooks.on('renderCompendiumDirectory',localizeApplication);
 Hooks.on('renderSettingsConfig',localizeApplication);
 Hooks.once('init',()=>{
-  // System settings are registered later in the same init event.
-  for(const method of ['info','warn','error']) {
-    const original=ui.notifications[method].bind(ui.notifications);
-    ui.notifications[method]=(message,...args)=>original(translateText(message),...args);
-  }
+  // Foundry 13 may create notifications after init; wait until the UI exists.
+  const install = () => {
+    for (const method of ['info','warn','error']) {
+      const notifications = globalThis.ui?.notifications;
+      if (typeof notifications?.[method] !== 'function') continue;
+      const original = notifications[method].bind(notifications);
+      notifications[method] = (message,...args) => original(translateText(message),...args);
+    }
+  };
+  if (globalThis.ui?.notifications) install();
+  else Hooks.once('ready', install);
 });

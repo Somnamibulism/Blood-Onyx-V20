@@ -24,7 +24,7 @@ export function parseCost(str) {
   return (blood || wp) ? { blood, wp, variable } : null;
 }
 
-async function confirmAndSpend(actor, costStr, powerName) {
+export async function confirmAndSpend(actor, costStr, powerName) {
   const cost = parseCost(costStr);
   if (!cost) return true;
 
@@ -84,10 +84,19 @@ async function confirmAndSpend(actor, costStr, powerName) {
     return false;
   }
 
+  const currentBlood = actor.system.blood?.value || 0;
+  const currentWp = actor.system.willpower?.value || 0;
+  if (bloodSpend > currentBlood || cost.wp > currentWp) {
+    ui.notifications.warn('Ресурсы изменились: недостаточно крови или Воли.'); return false;
+  }
+  if (bloodSpend > 0 && game.combat && actor.sheet?._bloodBudgetLeft?.() < bloodSpend) {
+    ui.notifications.warn('Превышен лимит расхода крови за ход.'); return false;
+  }
   const updates = {};
-  if (bloodSpend > 0) updates['system.blood.value'] = blood.value - bloodSpend;
-  if (cost.wp > 0) updates['system.willpower.value'] = wpVal - cost.wp;
+  if (bloodSpend > 0) updates['system.blood.value'] = currentBlood - bloodSpend;
+  if (cost.wp > 0) updates['system.willpower.value'] = currentWp - cost.wp;
   if (Object.keys(updates).length) await actor.update(updates);
+  if (bloodSpend > 0 && game.combat && actor.sheet) actor.sheet._resBloodSpent = (actor.sheet._resBloodSpent || 0) + bloodSpend;
 
   if (bloodSpend > 0) {
     if (actor.sheet?.rendered && actor.sheet._playHealAnimation) {
@@ -159,7 +168,7 @@ async function applyConfiguredPower(actor, item, power, picked, roll = null) {
 
 // Shared entry point: the individual power button in the actor sheet and
 // the dice button in the item sheet must use exactly the same V20 procedure.
-export async function rollDisciplinePower(actor,item,key) {
+export async function rollDisciplinePower(actor,item,key,options = {}) {
   if(!canUsePower(actor,item,key)){
     ui.notifications.warn('Эта способность ещё не изучена.');return null;
   }
@@ -179,6 +188,9 @@ export async function rollDisciplinePower(actor,item,key) {
     label:`${item.name}: ${power.name||'Уровень '+key.slice(3)}${picked.actor?' → '+picked.actor.name:''}`,
     difficulty:power.difficulty,
     powerMeta:meta,
+    powerRef:{itemId:item.id,key},
+    poolOverride:options.poolOverride ?? null,
+    adjust:!!options.adjust,
     beforeRoll:power.cost?()=>confirmAndSpend(actor,power.cost,power.name||item.name):null,
   });
   if(!roll)return null;

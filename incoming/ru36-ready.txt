@@ -1,0 +1,4 @@
+Blood Onyx V20 ru.36
+Base: a24b63c2161507cba357240f044129da517855d1
+288 passing tests, including 40 new behavior scenarios. Syntax and installer checked.
+Patched build is not yet deployed to a live Foundry world. See GAMEPLAY-AUDIT-RU.36.md.

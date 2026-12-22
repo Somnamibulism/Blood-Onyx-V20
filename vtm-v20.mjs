@@ -864,8 +864,9 @@ Hooks.on('deleteCombat', (combat) => {
 // When the active resolver or declarer changes, re-render all combat sheets
 // so "Not your turn" buttons update correctly
 Hooks.on('updateCombat', (combat, changes) => {
-  const vtmFlags = changes?.flags?.['vtm-v20'];
-  if (!vtmFlags?.currentResolver && !vtmFlags?.currentDeclarer) return;
+  const vtmFlags = changes?.flags?.['vtm-v20'] || {};
+  const phaseKeys = ['currentResolver', 'currentDeclarer', 'deferredResolver', 'phase'];
+  if (!phaseKeys.some(key => Object.hasOwn(vtmFlags, key) || Object.hasOwn(changes, `flags.vtm-v20.${key}`))) return;
   const apps = foundry.applications?.instances;
   if (!apps) return;
   for (const app of apps.values()) {

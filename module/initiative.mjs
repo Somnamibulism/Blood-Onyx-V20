@@ -2,7 +2,9 @@
 // Works alongside Foundry's built-in Combat document without subclassing it,
 // to avoid collection-lookup issues in Foundry V13+.
 
-import { celerityLevel, celerityRawMode } from './discipline-effects.mjs';
+import { initiativeValues, compareDeferred } from './action-economy.mjs';
+
+const roundResets = new WeakMap();
 
 // Override the built-in initiative roll with V20 rules:
 // 1d10 + Dex + Wits + Celerity + wound penalty, ties broken by the static rating.
@@ -14,21 +16,17 @@ export function registerInitiativeHooks() {
     if (!game.user.isGM || (game.users.activeGM && game.users.activeGM.id !== game.user.id)) return;
     // Only act when initiative was just set by Foundry's built-in roll
     if (!('initiative' in changes)) return;
-    if (combatant.getFlag('vtm-v20', 'initPatched')) return;
+    if (changes.flags?.['vtm-v20']?.initPatched === true || changes['flags.vtm-v20.initPatched'] === true) return;
 
     const actor = combatant.actor;
     if (!actor) return;
 
-    const wp = actor.system.woundPenalty || 0;
-    const dex = actor.system.attributes?.dexterity || 0;
-    const wits = actor.system.attributes?.wits || 0;
-    // Purchased extra actions remove the same dots from the passive bonus.
-    const cel = Math.max(celerityLevel(actor) - (celerityRawMode() ? (actor.getFlag('vtm-v20', 'celerityRawActions') || 0) : 0), 0);
-    const rating = dex + wits + cel;
+    const {rating} = initiativeValues(actor);
+    const baseRating = (actor.system.attributes?.dexterity || 0) + (actor.system.attributes?.wits || 0);
 
     // Foundry already rolled 1d10 + dex + wits from system.json formula.
     // We add Celerity and wound penalty, and store the rating for tiebreaking.
-    const patched = changes.initiative + cel + wp;
+    const patched = changes.initiative + rating - baseRating;
     combatant.update({
       initiative: patched,
       'flags.vtm-v20.initRating': rating,
@@ -37,96 +35,100 @@ export function registerInitiativeHooks() {
   });
 
   // Clear the patched flag when a new round starts so re-rolls work
-  Hooks.on('updateCombat', async (combat, changes) => {
-    if (!('round' in changes)) return;
-    const updates = combat.combatants.map(c => ({
-      _id: c.id,
-      'flags.vtm-v20.initPatched': false,
-    }));
-    if (updates.length) combat.updateEmbeddedDocuments('Combatant', updates);
+  Hooks.on('updateCombat', (combat, changes) => {
+    if (!('round' in changes) || !game.user.isGM || (game.users.activeGM && game.users.activeGM.id !== game.user.id)) return;
+    const reset = (async () => {
+      const updates = combat.combatants.map(c => ({
+        _id: c.id,
+        'flags.vtm-v20.initPatched': false,
+      }));
+      if (updates.length) await combat.updateEmbeddedDocuments('Combatant', updates);
 
-    // Clear "ignore wounds" WP spend at the start of each new round
-    for (const c of combat.combatants) {
-      if (c.actor?.getFlag('vtm-v20', 'wpIgnoreWounds')) {
-        await c.actor.unsetFlag('vtm-v20', 'wpIgnoreWounds');
-      }
-      // Celerity activations last one round in combat
-      if (c.actor?.getFlag('vtm-v20', 'celerityBurst')) {
-        await c.actor.unsetFlag('vtm-v20', 'celerityBurst');
-      }
-      if (c.actor?.getFlag('vtm-v20', 'celerityActions')) {
-        await c.actor.unsetFlag('vtm-v20', 'celerityActions');
-      }
-      if (c.actor?.getFlag('vtm-v20', 'celerityRawActions')) {
-        await c.actor.unsetFlag('vtm-v20', 'celerityRawActions');
-      }
-    }
-
-    // Blood buff overflow decay: dots above traitMax+1 last 3 turns after last spend
-    const round = changes.round;
-    for (const c of combat.combatants) {
-      if (!c.actor) continue;
-      const decayFlag = c.actor.getFlag('vtm-v20', 'bloodBuffDecay');
-      const buffs = c.actor.getFlag('vtm-v20', 'bloodBuffs');
-      if (!decayFlag && !buffs) continue;
-
-      const decay = { ...(decayFlag || {}) };
-      const buffsCopy = { ...(buffs || {}) };
-      const traitMax = c.actor.system.traitMax || 5;
-      const freeLimit = traitMax + 1;
-      const decayed = [];
-
-      // Seed timers for overflow dots that entered combat without one
-      for (const attr of ['strength', 'dexterity', 'stamina']) {
-        const base = c.actor.system.attributes?.[attr] || 0;
-        const buff = buffsCopy[attr] || 0;
-        if (base + buff > freeLimit && decay[attr] === undefined) {
-          decay[attr] = Math.max(round - 1, 0);
+      // Clear "ignore wounds" WP spend at the start of each new round
+      for (const c of combat.combatants) {
+        if (c.actor?.getFlag('vtm-v20', 'wpIgnoreWounds')) {
+          await c.actor.unsetFlag('vtm-v20', 'wpIgnoreWounds');
+        }
+        // Celerity activations last one round in combat
+        if (c.actor?.getFlag('vtm-v20', 'celerityBurst')) {
+          await c.actor.unsetFlag('vtm-v20', 'celerityBurst');
+        }
+        if (c.actor?.getFlag('vtm-v20', 'celerityActions')) {
+          await c.actor.unsetFlag('vtm-v20', 'celerityActions');
+        }
+        if (c.actor?.getFlag('vtm-v20', 'celerityRawActions')) {
+          await c.actor.unsetFlag('vtm-v20', 'celerityRawActions');
         }
       }
 
-      // Check for expired overflow
-      for (const [attr, lastSpent] of Object.entries(decay)) {
-        if (round - lastSpent < 3) continue;
-        const base = c.actor.system.attributes?.[attr] || 0;
-        const cap = Math.max(freeLimit - base, 0);
-        if ((buffsCopy[attr] || 0) > cap) {
-          buffsCopy[attr] = cap;
-          decayed.push(attr);
-        }
-        delete decay[attr];
-      }
+      // Blood buff overflow decay: dots above traitMax+1 last 3 turns after last spend
+      const round = changes.round;
+      for (const c of combat.combatants) {
+        if (!c.actor) continue;
+        const decayFlag = c.actor.getFlag('vtm-v20', 'bloodBuffDecay');
+        const buffs = c.actor.getFlag('vtm-v20', 'bloodBuffs');
+        if (!decayFlag && !buffs) continue;
 
-      if (!decayed.length) {
-        // Still might need to save seeded timers
-        if (!decayFlag && Object.keys(decay).length) {
+        const decay = { ...(decayFlag || {}) };
+        const buffsCopy = { ...(buffs || {}) };
+        const traitMax = c.actor.system.traitMax || 5;
+        const freeLimit = traitMax + 1;
+        const decayed = [];
+
+        // Seed timers for overflow dots that entered combat without one
+        for (const attr of ['strength', 'dexterity', 'stamina']) {
+          const base = c.actor.system.attributes?.[attr] || 0;
+          const buff = buffsCopy[attr] || 0;
+          if (base + buff > freeLimit && decay[attr] === undefined) {
+            decay[attr] = Math.max(round - 1, 0);
+          }
+        }
+
+        // Check for expired overflow
+        for (const [attr, lastSpent] of Object.entries(decay)) {
+          if (round - lastSpent < 3) continue;
+          const base = c.actor.system.attributes?.[attr] || 0;
+          const cap = Math.max(freeLimit - base, 0);
+          if ((buffsCopy[attr] || 0) > cap) {
+            buffsCopy[attr] = cap;
+            decayed.push(attr);
+          }
+          delete decay[attr];
+        }
+
+        if (!decayed.length) {
+          // Still might need to save seeded timers
+          if (!decayFlag && Object.keys(decay).length) {
+            await c.actor.setFlag('vtm-v20', 'bloodBuffDecay', decay);
+          }
+          continue;
+        }
+
+        // Save trimmed buffs
+        const anyLeft = Object.values(buffsCopy).some(v => v > 0);
+        if (anyLeft) {
+          const clean = {};
+          for (const [k, v] of Object.entries(buffsCopy)) if (v > 0) clean[k] = v;
+          await c.actor.unsetFlag('vtm-v20', 'bloodBuffs');
+          await c.actor.setFlag('vtm-v20', 'bloodBuffs', clean);
+        } else {
+          await c.actor.unsetFlag('vtm-v20', 'bloodBuffs');
+        }
+
+        // Save remaining decay entries
+        if (Object.keys(decay).length) {
+          await c.actor.unsetFlag('vtm-v20', 'bloodBuffDecay');
           await c.actor.setFlag('vtm-v20', 'bloodBuffDecay', decay);
+        } else {
+          await c.actor.unsetFlag('vtm-v20', 'bloodBuffDecay');
         }
-        continue;
-      }
 
-      // Save trimmed buffs
-      const anyLeft = Object.values(buffsCopy).some(v => v > 0);
-      if (anyLeft) {
-        const clean = {};
-        for (const [k, v] of Object.entries(buffsCopy)) if (v > 0) clean[k] = v;
-        await c.actor.unsetFlag('vtm-v20', 'bloodBuffs');
-        await c.actor.setFlag('vtm-v20', 'bloodBuffs', clean);
-      } else {
-        await c.actor.unsetFlag('vtm-v20', 'bloodBuffs');
+        const names = decayed.map(a => a[0].toUpperCase() + a.slice(1));
+        ui.notifications.warn(`${c.actor.name}: ${names.join(', ')} blood enhancement decayed.`);
       }
-
-      // Save remaining decay entries
-      if (Object.keys(decay).length) {
-        await c.actor.unsetFlag('vtm-v20', 'bloodBuffDecay');
-        await c.actor.setFlag('vtm-v20', 'bloodBuffDecay', decay);
-      } else {
-        await c.actor.unsetFlag('vtm-v20', 'bloodBuffDecay');
-      }
-
-      const names = decayed.map(a => a[0].toUpperCase() + a.slice(1));
-      ui.notifications.warn(`${c.actor.name}: ${names.join(', ')} blood enhancement decayed.`);
-    }
+    })();
+    roundResets.set(combat, reset);
+    return reset;
   });
 
   // Combat over: combat-scoped Celerity activations end with it
@@ -147,17 +149,15 @@ export function registerInitiativeHooks() {
 // Re-roll initiative for all active combatants in one batch.
 // Does the full calc (1d10 + Dex + Wits + Celerity + wound penalty) directly
 // so we don't depend on the async hook patching settling in time.
-async function rerollAllInitiative(combat) {
+export async function rerollAllInitiative(combat) {
+  await roundResets.get(combat);
   const updates = [];
   for (const c of combat.combatants) {
     if (!c.actor || c.defeated) continue;
-    const dex = c.actor.system.attributes?.dexterity || 0;
-    const wits = c.actor.system.attributes?.wits || 0;
-    const cel = celerityRawMode() ? 0 : celerityLevel(c.actor);
-    const wp = c.actor.system.woundPenalty || 0;
+    const {rating} = initiativeValues(c.actor);
     // Raw random instead of Roll so Dice So Nice doesn't show 3D dice
     const d10 = Math.floor(Math.random() * 10) + 1;
-    let init = d10 + dex + wits + cel + wp;
+    let init = d10 + rating;
     // Standing up from a knockdown last round: -2, this round only
     const kdPen = c.actor.getFlag('vtm-v20', 'nextRoundInitPenalty') || 0;
     if (kdPen) {
@@ -172,7 +172,7 @@ async function rerollAllInitiative(combat) {
     updates.push({
       _id: c.id,
       initiative: init,
-      'flags.vtm-v20.initRating': dex + wits + cel,
+      'flags.vtm-v20.initRating': rating,
       'flags.vtm-v20.initPatched': true,
     });
   }
@@ -278,15 +278,17 @@ async function beginResolution(combat) {
 // Deferred Celerity slots still waiting, sorted by slot initiative.
 // On equal initiative a real combatant acts first, so the caller compares
 // with a strict greater-than.
-function pendingDeferred(combat) {
+export function pendingDeferred(combat) {
   const list = [];
   for (const c of combat.turns) {
     if (!c.actor || c.defeated) continue;
     for (const e of (c.getFlag('vtm-v20', 'deferred') || [])) {
-      list.push({ combatant: c, idx: e.idx, init: e.init, delayed: !!e.delayed });
+      const action = c.getFlag('vtm-v20', 'declaration')?.actions?.[e.idx];
+      if (action?.aborted || action?.alloc === 0 || Object.hasOwn(c.getFlag('vtm-v20', 'actSpent') || {}, e.idx)) continue;
+      list.push({ combatant: c, idx: e.idx, init: e.init, pass: e.pass ?? 0, delayed: !!e.delayed });
     }
   }
-  list.sort((a, b) => b.init - a.init
+  list.sort((a, b) => compareDeferred(a, b)
     || (b.combatant.getFlag('vtm-v20', 'initRating') || 0) - (a.combatant.getFlag('vtm-v20', 'initRating') || 0));
   return list;
 }

@@ -95,12 +95,12 @@ export async function promptRollAdjust({ title = 'Adjust Roll', pool, poolLabel 
   });
 }
 
-export async function rollDicePool(actor, { trait, trait2, label, pool, difficulty = 6, poolMod = 0, poolOverride = null, poolNote = '', adjust = false, beforeRoll = null, powerMeta = null } = {}) {
+export async function rollDicePool(actor, { trait, trait2, label, pool, difficulty = 6, poolMod = 0, poolOverride = null, poolNote = '', adjust = false, beforeRoll = null, powerMeta = null, powerRef = null } = {}) {
   // Resolution shortcut: skip dialog/capture, roll with the given pool directly.
   // Everything after this block (roll, tally, chat card) still runs normally.
   let result;
   if (poolOverride !== null) {
-    let ovPool = Math.max(poolOverride, 1);
+    let ovPool = Math.max(Math.floor(Number(poolOverride) || 0), 0);
     let ovDiff = Number(difficulty) || 6;
     let ovSpec = false;
     let ovLabel = label || 'Roll';
@@ -117,7 +117,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
         specialty: true,
       });
       if (!adj) return null;
-      ovPool = Math.max(ovPool + adj.mod, 1);
+      ovPool = Math.max(ovPool + adj.mod, 0);
       ovDiff = adj.difficulty;
       ovSpec = adj.specialty;
       if (adj.mod) ovLabel += ` | bonus ${adj.mod > 0 ? '+' : ''}${adj.mod}`;
@@ -127,6 +127,8 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
       difficulty: ovDiff,
       specialty: ovSpec,
       label: ovLabel,
+      traits: [trait, trait2].filter(Boolean),
+      autoSuccesses: usesStrengthTrait(trait, trait2) ? potenceAutoSuccesses(actor) : 0,
     };
   } else {
   // The roll dialog offers attributes on the left and abilities / standalone
@@ -264,14 +266,14 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
               total += 1;
               parts.push('Shadow Play +1');
             }
-            total = Math.max(total, 1);
+            total = Math.max(total, 0);
 
             // Self-Control/Instinct rolls can't exceed current blood pool
             let bloodCapped = false;
             if (pri === 'virtues.selfControl' || sec === 'virtues.selfControl') {
               const bp = actor.system.blood?.value || 0;
               if (bp < total) {
-                total = Math.max(bp, 1);
+                total = Math.max(bp, 0);
                 bloodCapped = true;
               }
             }
@@ -286,6 +288,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
               spendWillpower: !!form.spendWp?.checked,
               bloodBoost: form.bloodBoost?.value || '',
               traits: [pri, sec].filter(Boolean),
+              woundPenalty: wp,
               label: blindedPenalty && !selectedBlindedImmune ? `${rollLabel} | blinded diff +${blindedPenalty}` : rollLabel,
             });
           }
@@ -375,7 +378,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
   if (game.vtm?._captureAction) {
     const cb = game.vtm._captureAction;
     game.vtm._captureAction = null;
-    cb(result);
+    cb({...result, powerRef});
     return null;
   }
   } // end of normal (non-override) path
@@ -394,6 +397,10 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
     if (game.combat && actor.sheet?._bloodBudgetLeft?.() <= 0) {
       ui.notifications.warn('Превышен лимит расхода крови за ход.'); return null;
     }
+  }
+  if (result.pool < 1) {
+    ui.notifications.warn('Действие невозможно: пул после штрафов равен 0.');
+    return null;
   }
   if (beforeRoll && !(await beforeRoll())) return null;
   // Commit selected resources only after the player has confirmed the roll.
