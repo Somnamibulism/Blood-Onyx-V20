@@ -43,7 +43,7 @@ test('Первоначальная загрузка наполняет спра�
  const {populateCompendiums}=await import('../module/compendiums.mjs');
  await populateCompendiums({force:true});
  assert.equal(saved.size,12);
- assert.equal([...saved.values()].flat().length,443);
+ assert.equal([...saved.values()].flat().length,445);
  assert.ok(saved.get('disciplines').some(it=>it.name==='Стойкость'));
  for(const it of [...saved.values()].flat()) if(it.folder) assert.ok(folders.has(it.folder));
  assert.ok([...folders.values()].some(f=>f.name==='Дробящее оружие'));
@@ -60,4 +60,24 @@ test('Когда Dice So Nice включен, система используе�
  await showDice(roll);
  assert.equal(called,1);
  delete game.dice3d;
+});
+
+test('City Gangrel frenzy notification remains private to GM and owners',async()=>{
+  const users=game.users, messages=[];
+  const chat=globalThis.ChatMessage, constants=globalThis.CONST;
+  try {
+    game.users=[{id:'gm',active:true,isGM:true},{id:'owner'},{id:'viewer'}];
+    globalThis.ChatMessage={getSpeaker:()=>({}),create:async data=>messages.push(data)};
+    globalThis.CONST={CHAT_MESSAGE_STYLES:{OTHER:0}};
+    for (const clan of ['Gangrel','Городские Гангрелы','Harbingers of Skulls']){
+      const parent={name:'Тест',type:'vampire',system:{clan},testUserPermission:u=>u.id==='owner'};
+      for(const fn of callbacks.createActiveEffect)await fn({parent,statuses:new Set(['vtm-frenzy'])});
+    }
+    assert.equal(messages.length,2);
+    for(const entry of messages) assert.deepEqual(entry.whisper,['gm','owner']);
+  } finally { game.users=users;globalThis.ChatMessage=chat;globalThis.CONST=constants; }
+});
+
+test('All five legacy theme choices still use the same setting keys',()=>{
+  assert.deepEqual(Object.keys(settings.get('sheetTheme').choices),['modern','obsidian','glass','blackglass','printed']);
 });

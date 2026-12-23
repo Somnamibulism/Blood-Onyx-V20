@@ -100,7 +100,9 @@ Nosferatu|Носферату
 Ravnos|Равнос
 Toreador|Тореадор
 Tremere|Тремер
-Tzimisce|Цимисх
+Tzimisce|Новые Цимисхи
+City Gangrel|Городские Гангрелы
+Harbingers of Skulls|Предвестники Черепов
 Ventrue|Вентру
 Salubri|Салюбри
 Caitiff|Каитиф
@@ -432,18 +434,28 @@ Homebrew (enhanced)|Домашние правила (усиление)
 RAW V20|Базовая V20
 `.trim().split('\n').map(line=>line.split('|')));
 
-export function addEntries(entries) { for (const [a,b] of entries) if(a && b) lexicon[a]=b; }
+export let lexiconRevision = 0;
+export function addEntries(entries) {
+  const rows = typeof entries === 'string' ? entries.trim().split('\n').map(line => line.split('|')) : entries;
+  for (const [key, translation] of rows) if (key && translation) lexicon[key] = translation;
+  glossary = undefined;
+  lexiconRevision++;
+}
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let glossary;
 export function translateText(text, { phrases = true } = {}) {
   const raw = String(text ?? ''); const trimmed = raw.trim();
   if (Object.hasOwn(lexicon, trimmed)) return raw.replace(trimmed, lexicon[trimmed]);
   // Never alter arbitrary names, prose or expressions by translating individual words.
-  if (!phrases) return raw;
-  glossary ??= Object.entries(lexicon).filter(([k])=>k.length>2 && /^[A-Za-z][A-Za-z '-]+$/.test(k)).sort((a,b)=>b[0].length-a[0].length);
-  let out=raw;
-  for(const [key,value] of glossary) out=out.replace(new RegExp(`(?<![A-Za-z])${esc(key)}(?![A-Za-z])`,'g'),value);
-  return out;
+  if (!phrases || !/[A-Za-z]/.test(raw)) return raw;
+  // Match a whole phrase before its constituent words. Never translate the
+  // result again (a localized label can itself contain an English word).
+  if (!glossary) {
+    const keys = Object.keys(lexicon).filter(k => k.length > 2 && /^[A-Za-z][A-Za-z '-]+$/.test(k));
+    const alternatives = keys.sort((a,b) => b.length - a.length).map(esc).join('|');
+    glossary = new RegExp(`(?<![A-Za-z])(?:${alternatives})(?![A-Za-z])`, 'g');
+  }
+  return raw.replace(glossary, key => lexicon[key]);
 }
 addEntries(`
 A place, not luggage: this container and everything stored in it is ignored by carrying capacity|Это место, а не багаж: предметы внутри не учитываются в переносимом весе

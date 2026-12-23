@@ -24,6 +24,7 @@
       <p class="clan-disc-hint">Салюбри-воины (антитрибу, V20): Ясновидение, Стойкость и Валерен. Третий глаз открывается с Валерена 2. Начальное поколение только 10–12; добровольно полученная кровь не питает. Для особых условий хроники согласуй исключения с ведущим.</p>
       {{/if}}
 
+      {{#if clanDiscHint}}<p class="clan-disc-hint"><b>{{clanDisplay}}</b> · {{clanDiscHint}}</p>{{/if}}
       <div class="chargen-form-grid">
         <div class="field">
           <label>Клан <span class="required">*</span></label>
@@ -69,7 +70,7 @@
     {{#if (eq step 1)}}
     <div class="chargen-step">
       <h2>Характеристики</h2>
-      <p class="chargen-hint">Укажи приоритеты групп и распредели точки. Начальное значение каждой характеристики: 1.</p>
+      <p class="chargen-hint">Укажи приоритеты групп и распредели точки. {{#if zeroAppearance}}Внешность всегда равна 0. Распредели социальные точки между Обаянием и Манипулированием.{{else}}Каждая характеристика начинается с одной точки.{{/if}}</p>
 
       <div class="priority-section">
         {{#each priorities}}
@@ -95,7 +96,7 @@
           <div class="chargen-trait">
             <span class="trait-name">{{this.label}}</span>
             <div class="dot-row chargen-dots" data-key="{{this.key}}" data-group="{{../key}}">
-              {{{vtmDots this.value 5}}}
+              {{#if this.fixed}}<span title="Клановая слабость">0 · по клану</span>{{else}}{{{vtmDots this.value 5}}}{{/if}}
             </div>
           </div>
           {{/each}}
@@ -159,7 +160,7 @@
         <div class="chargen-adv-section">
           <h3>Дисциплины <span class="pool-badge"><span class="disc-pool-count">{{discRemaining}}</span> осталось</span></h3>
           {{#if clanDiscHint}}
-          <p class="clan-disc-hint"><i class="fas fa-info-circle"></i> {{d.clan}}: {{clanDiscHint}}</p>
+          <p class="clan-disc-hint"><i class="fas fa-info-circle"></i> {{clanDisplay}} · {{clanDiscHint}}</p>
           {{/if}}
           {{#each discEntries}}
           <div class="disc-entry" data-idx="{{this.idx}}">

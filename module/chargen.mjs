@@ -1,7 +1,7 @@
 import { VTM } from './config.mjs';
 import { initialRatings } from './virtue-derivation.mjs';
 import { TRAIT_DESCRIPTIONS } from './trait-descriptions.mjs';
-import { clanOptions, clanDisciplinesFor } from './clan-weaknesses.mjs';
+import { clanOptions, clanDisciplinesFor, hasZeroAppearance } from './clan-weaknesses.mjs';
 import { displayName, canonicalName } from './ru/naming.mjs';
 import { DISCIPLINES, BACKGROUNDS, MERITS, FLAWS } from './compendiums.mjs';
 import { disciplineGuide } from './ru/discipline-guides.mjs';
@@ -116,9 +116,11 @@ export class ChargenWizard {
           selected:entry.dots>=level+1,
         })).filter(x=>x.note && x.selected),
       }));
-      const clanDisc = clanDisciplinesFor(d.clan, VTM.clanDisciplines);
-      ctx.clanDiscHint = clanDisc?.length ? clanDisc.map(displayName).join(', ') : null;
     }
+    ctx.zeroAppearance = hasZeroAppearance(d.clan);
+    ctx.clanDisplay = displayName(d.clan);
+    const clanDisc = clanDisciplinesFor(d.clan, VTM.clanDisciplines);
+    ctx.clanDiscHint = clanDisc.map(canonicalName).map(displayName).join(', ');
     ctx.clanChoices = clanOptions(VTM.clans).map(value => ({ value, label: displayName(value) }));
     ctx.salubriCreationHint = d.clan === 'Salubri';
     ctx.salubriWarriorCreationHint = d.clan === 'Salubri Antitribu';
@@ -189,6 +191,12 @@ export class ChargenWizard {
     }));
   }
 
+  // Keep the base one internally for the original 7/5/3 budget math.
+  // A locked attribute is never displayed or committed as a free dot.
+  _fixedAttribute(key) {
+    return key === 'appearance' && hasZeroAppearance(this.d.clan);
+  }
+
   _attrGroups() {
     return Object.entries(VTM.attributes).map(([gk, keys]) => {
       const pool = this.d.attrPri[gk] ?? 0;
@@ -196,7 +204,7 @@ export class ChargenWizard {
       return {
         key: gk, label: ({physical:'Физические',social:'Социальные',mental:'Ментальные',talents:'Таланты',skills:'Навыки',knowledges:'Познания'})[gk] || gk, 
         pool, remaining: pool - spent,
-        traits: keys.map(k => ({ key: k, label: tLabel(k), value: this.d.attr[k] })),
+        traits: keys.map(k => ({ key: k, label: tLabel(k), fixed: this._fixedAttribute(k), value: this._fixedAttribute(k) ? 0 : this.d.attr[k] })),
       };
     });
   }
@@ -268,7 +276,7 @@ export class ChargenWizard {
     return {
       attrs: Object.entries(VTM.attributes).map(([gk, keys]) => ({
         label: ({physical:'Физические',social:'Социальные',mental:'Ментальные',talents:'Таланты',skills:'Навыки',knowledges:'Познания'})[gk] || gk, 
-        items: keys.map(k => mk(`attr.${k}`, tLabel(k), this.d.attr[k], tMax, FB_COST.attribute)),
+        items: keys.filter(k => !this._fixedAttribute(k)).map(k => mk(`attr.${k}`, tLabel(k), this.d.attr[k], tMax, FB_COST.attribute)),
       })),
       abils: Object.entries(VTM.abilities).map(([gk, keys]) => ({
         label: ({physical:'Физические',social:'Социальные',mental:'Ментальные',talents:'Таланты',skills:'Навыки',knowledges:'Познания'})[gk] || gk, 
@@ -336,6 +344,10 @@ export class ChargenWizard {
     }
     this.d.fb = fb;
     this.d.clan = nextClan;
+    if (this._fixedAttribute('appearance')) {
+      this.d.attr.appearance = 1;
+      delete this.d.fb['attr.appearance'];
+    }
     for (const name of expected) {
       if (this.d.disc.some(x => canonicalName(x.name) === name)) continue;
       const source = DISCIPLINES.find(x => x.name === name);
@@ -531,6 +543,7 @@ export class ChargenWizard {
         const val = parseInt(dot.dataset.value);
         const row = dot.closest('.chargen-dots');
         const key = row.dataset.key;
+        if (isAttr && this._fixedAttribute(key)) return;
         const gk = row.dataset.group;
 
         const cur = data[key];
@@ -747,7 +760,7 @@ export class ChargenWizard {
   _canBumpFb(path) {
     const gen = VTM.generationTable[this.d.generation] || {};
     const tMax = gen.traitMax || 5;
-    if (path.startsWith('attr.')) return this._totalVal(path) < tMax;
+    if (path.startsWith('attr.')) return !this._fixedAttribute(path.slice(5)) && this._totalVal(path) < tMax;
     if (path.startsWith('abil.')) return this._totalVal(path) < 5;
     if (path.startsWith('disc.')) return this._totalVal(path) < 5;
     if (path.startsWith('bg.')) return this._totalVal(path) < 5;
@@ -842,7 +855,7 @@ export class ChargenWizard {
     };
 
     for (const k of Object.values(VTM.attributes).flat())
-      update[`system.attributes.${k}`] = d.attr[k] + (fb[`attr.${k}`] || 0);
+      update[`system.attributes.${k}`] = this._fixedAttribute(k) ? 0 : d.attr[k] + (fb[`attr.${k}`] || 0);
     for (const k of Object.values(VTM.abilities).flat())
       update[`system.abilities.${k}`] = d.abil[k] + (fb[`abil.${k}`] || 0);
 

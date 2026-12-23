@@ -16,7 +16,7 @@ VTM.abilities = {
 };
 
 VTM.clans = [
-  'Assamite', 'Brujah', 'Followers of Set', 'Gangrel', 'Giovanni',
+  'Assamite', 'Brujah', 'Followers of Set', 'Gangrel', 'City Gangrel', 'Giovanni', 'Harbingers of Skulls',
   'Lasombra', 'Malkavian', 'Nosferatu', 'Ravnos', 'Toreador',
   'Tremere', 'Tzimisce', 'Old Clan Tzimisce', 'Ventrue', 'Salubri', 'Salubri Antitribu', 'Baali', 'Nagaraja', 'Caitiff', 'Pander'
 ];
@@ -26,6 +26,8 @@ VTM.clanDisciplines = {
   'Brujah':           ['Celerity', 'Potence', 'Presence'],
   'Followers of Set': ['Obfuscate', 'Presence', 'Serpentis'],
   'Gangrel':          ['Animalism', 'Fortitude', 'Protean'],
+  'City Gangrel':     ['Celerity', 'Obfuscate', 'Protean'],
+  'Harbingers of Skulls': ['Auspex', 'Fortitude', 'Necromancy'],
   'Giovanni':         ['Dominate', 'Necromancy', 'Potence'],
   'Lasombra':         ['Dominate', 'Obtenebration', 'Potence'],
   'Malkavian':        ['Auspex', 'Dementation', 'Obfuscate'],

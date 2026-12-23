@@ -101,3 +101,25 @@ test('binder runs before read-only early return and import itself checks lock', 
   assert.ok(bind >= 0 && ret > bind);
   assert.match(src, /async _addFromLibrary\(item, packName\) \{\s*if \(!this\.isEditable \|\| !canManuallyEditSheet\(this\.document, game\.user\)\) return;/);
 });
+
+test('empty result cannot import item zero even on a synthetic click', async () => {
+  const {ctrl, imports} = setup('weapon',true);
+  ctrl.search.value='___not_present___';
+  ctrl.handlers.get('search:input')();
+  await ctrl.handlers.get('add:click')(click);
+  assert.equal(imports.length,0);
+});
+
+test('filter changes during an import cannot start a second import or revive an empty choice', async () => {
+  const {ctrl, imports} = setup('weapon',true);
+  const first=ctrl.handlers.get('add:click')(click);
+  ctrl.search.value='Rapier';
+  ctrl.handlers.get('search:input')();
+  assert.equal(ctrl.add.disabled,true);
+  await ctrl.handlers.get('add:click')(click);
+  ctrl.search.value='___not_present___';
+  ctrl.handlers.get('search:input')();
+  await first;
+  assert.equal(ctrl.add.disabled,true);
+  assert.equal(imports.length,1);
+});

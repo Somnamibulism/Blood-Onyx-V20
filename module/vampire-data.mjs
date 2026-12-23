@@ -1,3 +1,4 @@
+import { hasZeroAppearance } from './clan-weaknesses.mjs';
 import { computeMovement } from './movement.mjs';
 import { FRENZY_STATUS_ID, ROTSCHRECK_STATUS_ID } from './status-effects.mjs';
 
@@ -104,8 +105,7 @@ export class VampireData extends foundry.abstract.TypeDataModel {
       if (this.blood.value > this.blood.max) this.blood.value = this.blood.max;
     }
 
-    // Nosferatu always have Appearance 0
-    if (this.clan?.toLowerCase() === 'nosferatu') this.attributes.appearance = 0;
+    if (hasZeroAppearance(this.clan)) this.attributes.appearance = 0;
 
     const levels = [...Object.values(this.health.levels), ...(this.health.extra ?? [])];
     this.health.value = levels.filter(v => v === 0).length;

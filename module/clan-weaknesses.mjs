@@ -7,6 +7,8 @@ export const CLAN_WEAKNESSES = {
   "Brujah": "Rolls to resist or guide frenzy are at +2 difficulty, and a Brujah may never spend Willpower to avoid frenzy, only to end one already raging.",
   "Followers of Set": "Children of the serpent fear the sun: sunlight deals two additional health levels of damage to them.",
   "Gangrel": "Every frenzy leaves a lasting animal feature behind; each five such marks permanently lower one Social Attribute by a dot.",
+  "City Gangrel": "После безумия появляется звериная черта. Её проявление согласуй с рассказчиком.",
+  "Harbingers of Skulls": "Кожа иссохла и плотно обтягивает череп. Внешность всегда равна нулю. Социальные проверки, в которых важна внешность, автоматически проваливаются.",
   "Giovanni": "Their Kiss brings agony instead of bliss: a Giovanni's bite deals double damage to mortal vessels.",
   "Lasombra": "They cast no reflection: mirrors, photographs and recordings all refuse to show them.",
   "Malkavian": "Each Malkavian carries an incurable derangement from the Embrace; Willpower can quiet it for a scene, never remove it.",
@@ -15,7 +17,7 @@ export const CLAN_WEAKNESSES = {
   "Toreador": "Faced with genuine beauty, they must roll Self-Control (difficulty 6) or stand entranced while the moment lasts.",
   "Tremere": "The clan's blood binds with frightening ease: two draughts of another vampire's vitae form a full blood bond, the first counting as two.",
   "Tzimisce": "They must rest amid at least two handfuls of earth from a place that mattered in life; each day without it halves their dice pools, down to a single die.",
-  "Old Clan Tzimisce": "V20: Старые Цимисхи вынуждены спать с минимум двумя горстями земли родного края. За каждые сутки без неё пул кубиков уменьшается наполовину, вплоть до одного кубика. Штраф исчезает после полноценного дневного сна в родной земле. Их клановые дисциплины: Анимализм, Прорицание, Доминирование. Колдовство колдунов изучается отдельно и не даётся автоматически.",
+  "Old Clan Tzimisce": "V20: Старые Цимисхи вынуждены спать с минимум двумя горстями земли родного края. За каждые сутки без неё пул кубиков уменьшается наполовину, вплоть до одного кубика. Штраф исчезает после полноценного дневного сна в родной земле. Их клановые дисциплины: Анимализм, Ясновидение, Доминирование. Колдовство колдунов изучается отдельно и не даётся автоматически.",
   "Ventrue": "Exacting tastes rule them: each Ventrue can feed only from a particular kind of mortal and gains nothing from any other blood.",
   "Salubri Antitribu": "V20: питаются только кровью, полученной насильственно от противника или после схватки с жертвой; добровольная кровь не насыщает. Начальное поколение 10–12. Третий глаз с Валерена 2.",
   "Baali": "Истинная вера и освящённые предметы воздействуют на Баали особенно сильно; последствия отыгрываются согласно V20 (глава о линии крови Баали).",
@@ -24,7 +26,13 @@ export const CLAN_WEAKNESSES = {
   "Pander": "Panders share the Caitiff's lot: +2 difficulty on Social rolls with Kindred who despise the clanless, and no Status at character creation.",
 };
 
+export function hasZeroAppearance(clan) {
+  const key = canonicalName(clan).toLowerCase();
+  return key === 'nosferatu' || key === 'harbingers of skulls';
+}
+
 export function clanWeaknessInfo(name) {
+  name = canonicalName(name);
   const raw = CLAN_WEAKNESSES[name];
   return raw ? { body: raw } : null;
 }
@@ -41,7 +49,8 @@ export function clanItemInfo(name) {
 }
 
 export function clanDisciplinesFor(name, fallbackMap) {
-  const item = worldClans().find(i => canonicalName(i.name) === canonicalName(name));
+  name = canonicalName(name);
+  const item = worldClans().find(i => canonicalName(i.name) === name);
   if (item?.system?.disciplines?.length) return item.system.disciplines;
   return fallbackMap?.[name] || [];
 }

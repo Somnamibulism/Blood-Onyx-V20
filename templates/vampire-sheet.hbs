@@ -24,12 +24,12 @@
   </button>
   {{/if}}
   {{#if isVampire}}
-  <div class="ru-identity-field" title="Клан"><span>Клан</span><strong>{{clanDisplay}}</strong></div>
+  <div class="ru-identity-field ru-clan-field" title="{{clanDisplay}} · {{clanDiscHint}}"><span>Клан</span><strong>{{clanDisplay}}</strong></div>
   <div class="ru-identity-field ru-gen-field" title="Поколение"><span>Поколение</span><strong>{{system.generation}}</strong></div>
   {{/if}}
   <div class="ru-identity-field" title="Натура"><span>Натура</span><strong>{{natureDisplay}}</strong></div>
   <div class="ru-identity-field" title="Маска"><span>Маска</span><strong>{{demeanorDisplay}}</strong></div>
-  <div class="ru-identity-vitals" title="Здоровье, временная Воля и кровь"><button type="button" class="ru-roll-initiative ru-identity-initiative" title="Бросить инициативу V20 и записать результат в трекер боя"><i class="fas fa-dice"></i> Инициатива</button><span><i class="fas fa-heart"></i> {{healthSummary}}</span><span><i class="fas fa-brain"></i> {{system.willpower.value}}/{{system.willpower.max}}</span>{{#if isVampire}}<span><i class="fas fa-tint"></i> {{system.blood.value}}/{{system.blood.max}}</span>{{/if}}</div>
+  <div class="ru-identity-vitals" title="Здоровье, временная Воля и кровь"><button type="button" class="ru-roll-initiative ru-identity-initiative" title="Бросить инициативу V20 и записать результат в трекер боя"><i class="fas fa-dice"></i> Инициатива</button><span><i class="fas fa-heart"></i> {{healthSummary}}</span><span><i class="fas fa-brain"></i> Воля {{system.willpower.value}}/{{system.willpower.max}}</span>{{#if isVampire}}<span><i class="fas fa-tint"></i> Кровь {{system.blood.value}}/{{system.blood.max}}</span>{{/if}}</div>
   <div class="ru-identity-more">
     {{#if system.sire}}<span title="Сир: {{system.sire}}">Сир: <b>{{system.sire}}</b></span>{{/if}}
     {{#if system.concept}}<span title="Концепция: {{system.concept}}">Концепция: <b>{{system.concept}}</b></span>{{/if}}
@@ -40,7 +40,7 @@
 </div>
 
 {{!-- TABS --}}
-<nav class="sheet-tabs" data-group="primary">
+<nav class="sheet-tabs" data-group="primary" role="tablist" aria-label="Разделы листа">
   <a class="item" data-tab="overview" aria-label="Общие сведения о персонаже"><i class="fas fa-user-circle"></i> Общее</a>
   <a class="item" data-tab="stats"><i class="fas fa-chart-bar"></i> Характеристики</a>
   {{#if isVampire}}<a class="item" data-tab="powers"><i class="fas fa-fire"></i> Преимущества</a>{{/if}}
@@ -77,15 +77,18 @@
     {{#if isVampire}}
     <div class="ru-sect-row"><label>Секта</label><select name="system.sect">
       <option value="Camarilla" {{#if (eq system.sect "Camarilla")}}selected{{/if}}>Камарилья</option><option value="Sabbat" {{#if (eq system.sect "Sabbat")}}selected{{/if}}>Шабаш</option><option value="Independent" {{#if (eq system.sect "Independent")}}selected{{/if}}>Независимые</option><option value="Anarchs" {{#if (eq system.sect "Anarchs")}}selected{{/if}}>Анархи</option><option value="Unaligned" {{#if (eq system.sect "Unaligned")}}selected{{/if}}>Без принадлежности</option>
-    </select><span>V20 · русская сборка</span></div>{{/if}}
-    <div class="header-row">
+    </select><span>{{#if canUnlockSheet}}{{#if lockState}}Для правки нажми на замок{{else}}Лист открыт для правки{{/if}}{{else}}Только просмотр{{/if}}</span></div>{{/if}}
+    {{#if showClanWarning}}
+    <div class="ru-clan-warning"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> При смене клана исчезнут его уникальные дисциплины вместе с вложенными точками. Общие останутся.</div>
+    {{/if}}
+    <div class="header-row {{#if isVampire}}ru-lineage{{/if}}">
       {{#if isVampire}}
       <div class="field">
-        <label>Клан{{#if clanInfo}} <span class="arch-info"><i class="fas fa-exclamation-circle"></i><span class="arch-pop"><b>{{system.clan}} Weakness</b>{{clanInfo.body}}</span></span>{{/if}}</label>
-        <select name="system.clan">
-          <option value=""></option>
+        <label>Клан{{#if clanInfo}} <span class="arch-info"><i class="fas fa-exclamation-circle"></i><span class="arch-pop"><b>{{clanDisplay}} · слабость</b>{{clanInfo.body}}</span></span>{{/if}}</label>
+        <select name="system.clan" aria-label="Клан или линия крови">
+          <option value="">Выбрать клан…</option>
           {{#each clanChoices}}
-          <option value="{{this.value}}" {{#if (eq this.value ../system.clan)}}selected{{/if}}>{{this.label}}</option>
+          <option value="{{this.value}}" {{#if (eq this.value ../clanKey)}}selected{{/if}}>{{this.label}}</option>
           {{/each}}
         </select>
       </div>
@@ -132,7 +135,7 @@
         </div>
       </div>
       <div class="field">
-        <label>Chronicle</label>
+        <label>Хроника</label>
         <input type="text" name="system.chronicle" value="{{system.chronicle}}" />
       </div>
     </div>
@@ -183,12 +186,22 @@
 </div>
   </div>{{!-- .sheet-top-right --}}
 </div>{{!-- .sheet-top --}}
+{{#if isVampire}}
+{{#if clanKey}}
+<article class="ru-lineage-card">
+  <header><h2>{{clanDisplay}}</h2><span>Клановые дисциплины</span></header>
+  <div class="ru-lineage-list">{{#if clanDiscHint}}{{clanDiscHint}}{{else}}Индивидуальный выбор{{/if}}</div>
+  {{#if clanInfo}}<p><b>Слабость</b> {{clanInfo.body}}</p>{{/if}}
+</article>
+{{/if}}
+{{/if}}
   </div>
 
   {{!-- STATS --}}
   <div class="tab stats" data-group="primary" data-tab="stats">
+    {{#if canRoll}}<div class="ru-roll-help"><i class="fas fa-dice"></i> Для броска нажми на название характеристики.{{#unless lockState}} Точки меняют значение.{{/unless}}</div>{{/if}}
     <div class="section-block">
-      <h2>Attributes</h2>
+      <h2>Атрибуты</h2>
       <div class="trait-columns">
         {{#each attrGroups}}
         <div class="trait-column">
@@ -208,7 +221,7 @@
     </div>
 
     <div class="section-block">
-      <h2>Abilities</h2>
+      <h2>Способности</h2>
       <div class="trait-columns">
         {{#each abilGroups}}
         <div class="trait-column">

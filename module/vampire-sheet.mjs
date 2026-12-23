@@ -19,7 +19,7 @@ import { applyHealthDamage, checkIncapacitated, computeSoakPool, finalDamageAfte
 import { blindedDifficulty, hasStatus, statusIconVisibility, FRENZY_STATUS_ID, ROTSCHRECK_STATUS_ID } from './status-effects.mjs';
 import { archetypeInfo } from './archetypes-data.mjs';
 import { archetypeAuthentic, clanAuthentic, traitAuthentic } from './authentic-store.mjs';
-import { clanWeaknessInfo, clanItemInfo, clanOptions } from './clan-weaknesses.mjs';
+import { clanWeaknessInfo, clanItemInfo, clanOptions, clanDisciplinesFor, hasZeroAppearance } from './clan-weaknesses.mjs';
 import { disciplineLevel, isDisciplineActive, potenceLevel, potenceAutoSuccesses, celerityLevel, celerityRawMode, effectiveTraitValue, effectiveStrength, usesStrengthTrait } from './discipline-effects.mjs';
 import { exportSheet } from './sheet-export.mjs';
 import { canToggleSheetLock, isSheetLocked, canManuallyEditSheet } from './sheet-lock.mjs';
@@ -852,7 +852,12 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     ctx.hungerLabel = actor.getFlag('vtm-v20', 'virtueLabels')?.selfControl || game.i18n.localize('VTM.SelfControl');
     ctx.natureInfo = archetypeAuthentic(sys.nature) || archetypeInfo(sys.nature);
     ctx.demeanorInfo = archetypeAuthentic(sys.demeanor) || archetypeInfo(sys.demeanor);
-    ctx.clanInfo = this.document.type === 'vampire' ? (clanItemInfo(sys.clan) || clanAuthentic(sys.clan) || clanWeaknessInfo(sys.clan)) : null;
+    ctx.clanKey = canonicalName(sys.clan);
+    if (ctx.isVampire && ctx.clanKey) {
+      ctx.clanInfo = clanItemInfo(ctx.clanKey) || clanAuthentic(ctx.clanKey) || clanWeaknessInfo(ctx.clanKey);
+      ctx.clanDisciplines = clanDisciplinesFor(ctx.clanKey, VTM.clanDisciplines).map(canonicalName);
+      ctx.clanDiscHint = ctx.clanDisciplines.map(displayName).join(' · ');
+    }
     ctx.humanityTip = this.document.type === 'vampire' && sys.pathName === 'Humanity';
     ctx.wpManualMode = actor.getFlag('vtm-v20', 'virtueManualWillpower') === true;
     ctx.wpAdjustment = Number(actor.getFlag('vtm-v20', 'virtueWillpowerAdjustment')) || 0;
@@ -888,8 +893,10 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     ctx.curMove = { label: moveLabels[move.curLabel] ?? move.curLabel, value: move.curValue };
 
     ctx.config = VTM;
-    ctx.clanChoices = clanOptions(VTM.clans).map(value => ({value, label: displayName(value)}));
-    ctx.clanDisplay = displayName(sys.clan || '—');
+    const clans = clanOptions(VTM.clans);
+    if (ctx.clanKey && !clans.includes(ctx.clanKey)) clans.push(ctx.clanKey);
+    ctx.clanChoices = clans.map(value => ({value, label: displayName(value)}));
+    ctx.clanDisplay = displayName(ctx.clanKey || '—');
     ctx.natureDisplay = displayName(sys.nature || '—');
     ctx.demeanorDisplay = displayName(sys.demeanor || '—');
 
@@ -916,6 +923,10 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const locked = actor.getFlag('vtm-v20', 'sheetLocked') !== false;
     ctx.isGM = game.user.isGM;
     ctx.canUnlockSheet = canToggleSheetLock(actor, game.user);
+    ctx.canRoll = this.isEditable;
+    ctx.showClanWarning = ctx.isVampire && ctx.canUnlockSheet && !locked && items.some(item =>
+      item.type === 'discipline' && Number(item.system.level) > 0 &&
+      (item.flags?.['vtm-v20']?.autoClan || ctx.clanDisciplines?.includes(canonicalName(item.name))));
     ctx.lockState = locked;
     ctx.sheetLocked = isSheetLocked(actor, game.user);
 
@@ -1085,7 +1096,17 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Every section is a separate page inside the SAME Foundry sheet window.
     // Navigation must work on read-only sheets as well as editable ones.
     el.querySelectorAll('.sheet-tabs .item[data-tab]').forEach(tab => {
-      tab.classList.toggle('active', tab.dataset.tab === this._tab);
+      tab.setAttribute('role', 'tab');
+      tab.addEventListener('keydown', ev => {
+        const tabs = [...tab.parentElement.querySelectorAll('.item[data-tab]')];
+        const index = tabs.indexOf(tab);
+        const dest = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1}[ev.key];
+        if (dest === undefined) return;
+        ev.preventDefault();
+        const target = tabs[(dest + tabs.length) % tabs.length];
+        target.focus();
+        target.click();
+      });
       tab.addEventListener('click', ev => {
         ev.preventDefault();
         if (this._tab === tab.dataset.tab) return;
@@ -1093,9 +1114,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this._syncTabs({ resetScroll: true });
       });
     });
-    el.querySelectorAll('.sheet-body > .tab').forEach(p =>
-      p.classList.toggle('active', p.dataset.tab === this._tab));
-    el.querySelector('.sheet-body')?.classList.toggle('bio-active', this._tab === 'bio');
+    this._syncTabs();
 
     // The library is a catalog and remains visible even in a locked or
     // read-only sheet. Only writing the selected item into the actor is gated.
@@ -1153,8 +1172,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         dot.addEventListener('click', () => {
           const val = parseInt(dot.dataset.value);
           const path = dot.closest('.dot-row').dataset.path;
-          // Nosferatu can't change Appearance
-          if (path === 'system.attributes.appearance' && this.document.system.clan?.toLowerCase() === 'nosferatu') return;
+          if (path === 'system.attributes.appearance' && hasZeroAppearance(this.document.system.clan)) return;
           const cur = foundry.utils.getProperty(this.document, path);
           const next = val === cur ? val - 1 : val;
           if (path.startsWith('system.virtues.')) {
@@ -1238,6 +1256,15 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     this._rollQuickEl = null;
     this._rollSelect = null;
     el.querySelectorAll('.rollable').forEach(labelEl => {
+      if (labelEl.matches('.trait-label[data-roll]')) {
+        labelEl.tabIndex = 0;
+        labelEl.setAttribute('role','button');
+        labelEl.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          if (!event.repeat) labelEl.click();
+        });
+      }
       labelEl.addEventListener('click', () => {
         const key = labelEl.dataset.roll;
         if (!key) return;
@@ -1756,8 +1783,6 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
       el.querySelectorAll('.bg-notes').forEach(ta => {
         const resize = () => { ta.style.height = '0'; ta.style.height = ta.scrollHeight + 'px'; };
-        resize();
-        requestAnimationFrame(resize);
         ta.addEventListener('input', resize);
         ta.addEventListener('change', () => {
           this.document.items.get(ta.dataset.itemId)?.update({ 'system.notes': ta.value });
@@ -1779,8 +1804,14 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
   _syncTabs({ resetScroll = false } = {}) {
     const el = this.element;
-    el.querySelectorAll('.sheet-tabs .item[data-tab]').forEach(t =>
-      t.classList.toggle('active', t.dataset.tab === this._tab));
+    const tabs = el.querySelectorAll('.sheet-tabs .item[data-tab]');
+    if (![...tabs].some(tab => tab.dataset.tab === this._tab)) this._tab = 'overview';
+    tabs.forEach(tab => {
+      const active = tab.dataset.tab === this._tab;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
     el.querySelectorAll('.sheet-body > .tab').forEach(t =>
       t.classList.toggle('active', t.dataset.tab === this._tab));
     const body = el.querySelector('.sheet-body');
@@ -1798,10 +1829,12 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Resize bg-notes textareas when their tab becomes visible
     if (this._tab === 'powers') {
       requestAnimationFrame(() => {
-        el.querySelectorAll('.bg-notes').forEach(ta => {
-          ta.style.height = '0';
-          ta.style.height = ta.scrollHeight + 'px';
-        });
+        if (this._tab !== 'powers' || !el.isConnected) return;
+        // Batch layout reads instead of reflowing once per background.
+        const notes = [...el.querySelectorAll('.bg-notes')];
+        notes.forEach(ta => { ta.style.height = '0'; });
+        const heights = notes.map(ta => ta.scrollHeight);
+        notes.forEach((ta, i) => { ta.style.height = heights[i] + 'px'; });
       });
     }
   }
@@ -1949,40 +1982,48 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       const add = picker.querySelector('.ru-library-add');
       const open = picker.querySelector('.ru-library-open');
       const packName = LIBRARY_GROUPS[kind]?.pack;
+      const normalize = value => value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
+      const rows = source.map(({name}, i) => {
+        const label = displayName(name);
+        return {i, label, match: normalize(label + '\n' + name)};
+      });
+      let busy = false;
+      const updateButton = () => {
+        const writable = canEdit && canManuallyEditSheet(this.document, game.user);
+        add.disabled = !writable || busy || select.value === '';
+        add.title = writable ? '' : 'Разблокируйте лист, чтобы добавить предмет';
+      };
       const filtered = () => {
-        const text = search.value.trim().toLocaleLowerCase('ru');
+        const text = normalize(search.value);
         const previous = select.value;
+        const hits = text ? rows.filter(row => row.match.includes(text)) : rows;
         select.replaceChildren();
-        const hits = source.map((item,i)=>({item,i})).filter(({item}) =>
-          displayName(item.name).toLocaleLowerCase('ru').includes(text) ||
-          item.name.toLocaleLowerCase('ru').includes(text));
-        for (const {item,i} of hits) {
+        for (const {label, i} of hits) {
           const option = document.createElement('option');
           option.value = String(i);
-          option.textContent = displayName(item.name);
+          option.textContent = label;
           select.append(option);
         }
         if (hits.length) {
-          select.value = [...select.options].some(o=>o.value===previous)?previous:String(hits[0].i);
+          select.value = hits.some(row => String(row.i) === previous) ? previous : String(hits[0].i);
         } else {
           select.add(new Option('Ничего не найдено', ''));
         }
-        add.disabled = !canEdit || !hits.length;
-        add.title = canEdit ? '' : 'Разблокируйте лист, чтобы добавить предмет';
+        updateButton();
       };
-      // Populate on every render, not only on <details> toggle. This also
-      // covers browsers that restore the open state without firing toggle.
       filtered();
-      picker.addEventListener('toggle', () => { if (picker.open) { filtered(); search.focus(); } });
+      picker.addEventListener('toggle', () => { if (picker.open) search.focus(); });
       search.addEventListener('input', filtered);
       add.addEventListener('click', async ev => {
         ev.preventDefault();
         if (!canEdit || !canManuallyEditSheet(this.document, game.user)) return;
+        if (busy || select.value === '') return;
         const item = source[Number(select.value)];
         if (!item) return;
-        add.disabled=true;
+        busy = true;
+        updateButton();
         try { await this._addFromLibrary(item, packName); }
-        finally { add.disabled = !canManuallyEditSheet(this.document, game.user); }
+        finally { busy = false; updateButton(); }
       });
       open.addEventListener('click', ev => {
         ev.preventDefault();

@@ -882,13 +882,13 @@ Hooks.on('updateCombat', (combat, changes) => {
 async function gangrelFrenzyNotice(effect) {
   if (!effect?.statuses?.has?.(FRENZY_STATUS_ID)) return;
   const actor = effect.parent;
-  if (actor?.type !== 'vampire' || actor.system?.clan !== 'Gangrel') return;
+  if (actor?.type !== 'vampire' || !['Gangrel', 'City Gangrel'].includes(canonicalName(actor.system?.clan))) return;
   if (!shouldEnforceCoverExclusivity(actor)) return;
   const recipients = game.users.filter(u => u.isGM || actor.testUserPermission(u, 'OWNER')).map(u => u.id);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     whisper: recipients,
-    content: `<div class="vtm-roll"><div class="roll-info" style="padding:6px 0"><span class="roll-actor">${actor.name}</span><span class="roll-label">Gangrel clan weakness</span></div><div class="roll-meta"><i class="fas fa-paw"></i> The frenzy leaves its mark: ${actor.name} acquires a temporary animal characteristic. Decide it with the Storyteller.</div></div>`,
+    content: `<div class="vtm-roll"><div class="roll-info" style="padding:6px 0"><span class="roll-actor">${actor.name}</span><span class="roll-label">Клановая слабость Гангрелов</span></div><div class="roll-meta"><i class="fas fa-paw"></i> После безумия появляется звериная черта. Обсудите её с рассказчиком.</div></div>`,
     style: CONST.CHAT_MESSAGE_STYLES.OTHER,
   });
 }

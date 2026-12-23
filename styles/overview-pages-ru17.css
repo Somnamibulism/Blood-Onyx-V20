@@ -1,5 +1,6 @@
 /* Blood Onyx ru.17 — full-height pages, one Foundry actor window. */
 .vtm-v20.sheet.actor.vampire .sheet-inner {
+  container: character / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -53,23 +54,84 @@
   min-width: 135px;
   justify-content: center;
 }
-@media (max-width: 810px) {
-  .vtm-v20.sheet.actor.vampire .sheet-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+/* The sheet can be much smaller than the tabletop. Keep its controls local. */
+.vtm-v20.sheet.actor.vampire .sheet-tabs > .item {
+  cursor: pointer;
+  padding-inline: 3px;
+  min-height: 34px;
+  line-height: 1.3;
+  font-size: 12px;
 }
-@media (max-width: 600px) {
-  .vtm-v20.sheet.actor.vampire .sheet-tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.vtm-v20.sheet.actor.vampire .sheet-tabs > .item.active {
+  color: var(--vtm-text);
+  border-bottom: 3px solid var(--vtm-gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding-bottom: 2px;
 }
-/* Also adapt when the Foundry window, not the browser viewport, is narrow. */
-@supports (container-type: inline-size) {
-  .vtm-v20.sheet.actor.vampire .sheet-inner { container-type: inline-size; }
-  @container (max-width: 810px) {
-    .sheet-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-  }
-  @container (max-width: 600px) {
-    .sheet-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.vtm-v20.sheet.actor.vampire .sheet-inner :is(button, summary, select, [role=tab], [role=button], input):focus-visible {
+  outline: 2px solid var(--vtm-gold);
+  outline-offset: -2px;
+}
+.vtm-v20.sheet.actor.vampire .sheet-tabs:not(:has([data-tab=powers])) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.vtm-v20.sheet.actor.vampire .header-row.ru-lineage {
+  grid-template-columns: minmax(0, 1.52fr) minmax(90px, .7fr) repeat(2, minmax(0, 1fr));
+}
+.vtm-v20.sheet.actor.vampire .ru-sect-row span { opacity: .9; font-size: 11px; }
+.vtm-v20.sheet.actor.vampire .ru-lineage-card {
+  margin: 12px 0 0;
+  padding: 14px 18px;
+  border: 1px solid var(--vtm-border);
+  border-left: 3px solid var(--vtm-gold);
+  border-radius: 4px 12px 12px 4px;
+  background: linear-gradient(110deg, #c9a9590e, transparent 70%);
+  color: var(--vtm-text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.vtm-v20.sheet.actor.vampire .ru-lineage-card header {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px;
+}
+.vtm-v20.sheet.actor.vampire .ru-lineage-card h2 {
+  text-align: left; margin: 0; padding: 0; border: 0; color: var(--vtm-gold);
+}
+.vtm-v20.sheet.actor.vampire .ru-lineage-card header span {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+}
+.vtm-v20.sheet.actor.vampire .ru-lineage-list { margin-top: 5px; font-weight: 600; }
+.vtm-v20.sheet.actor.vampire .ru-lineage-card p {
+  margin: 9px 0 0; padding-top: 8px; border-top: 1px solid var(--vtm-border);
+}
+.vtm-v20.sheet.actor.vampire .ru-lineage-card b { margin-right: 7px; color: var(--vtm-gold); }
+.vtm-v20.sheet.actor.vampire .ru-roll-help {
+  font-size: 12px; margin: 1px 5px 8px; color: var(--vtm-text);
+}
+.vtm-v20.sheet.actor.vampire .ru-roll-help i { color: var(--vtm-gold); margin-right: 4px; }
+.vtm-v20.sheet.actor.vampire .ru-clan-warning {
+  margin: 0 0 6px; color: var(--vtm-gold); font-size: 12px; line-height: 1.4;
+}
+@container character (max-width: 895px) {
+  .vtm-v20.sheet.actor.vampire .sheet-tabs > .item i { display: none; }
+  .vtm-v20.sheet.actor.vampire .sheet-top .status-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vtm-v20.sheet.actor.vampire .tab.overview .header-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container character (max-width: 810px) {
+  .vtm-v20.sheet.actor.vampire .sheet-inner .sheet-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .vtm-v20.sheet.actor.vampire .sheet-inner .sheet-tabs:not(:has([data-tab=powers])) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .vtm-v20.sheet.actor.vampire .sheet-body .trait-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vtm-v20.sheet.actor.vampire .tab.overview .portrait-panel { flex-basis: 110px; width: 110px; }
+  .vtm-v20.sheet.actor.vampire .ru-sect-row { flex-wrap: wrap; }
+  .vtm-v20.sheet.actor.vampire .ru-sect-row span { margin-left: 0; }
+}
+@container character (max-width: 620px) {
+  .vtm-v20.sheet.actor.vampire .sheet-inner .sheet-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vtm-v20.sheet.actor.vampire .sheet-body .trait-columns,
+  .vtm-v20.sheet.actor.vampire .tab.combat .ru-combat-table { grid-template-columns: 1fr; }
+  .vtm-v20.sheet.actor.vampire .tab.overview .sheet-top { flex-direction: column; }
+  .vtm-v20.sheet.actor.vampire:not(.compact-combat) .tab.overview .portrait-panel {
+    display: block; flex: 0 0 auto; align-self: center; width: 96px;
   }
 }

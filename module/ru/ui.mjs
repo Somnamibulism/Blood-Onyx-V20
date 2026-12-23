@@ -1,25 +1,23 @@
-import { russianDocument } from './naming.mjs';
-import {displayName, canonicalName, clanDocuments} from './content.mjs';
+import {displayName} from './content.mjs';
 import {translateText, lexicon} from './lexicon.mjs';
 
 export function translateRoot(root, {actorName=null}={}) {
   if(!root?.querySelectorAll) return;
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-  const skip='script,style,textarea,[contenteditable="true"],.bio-body,.editor-content,.journal-entry-content,.chat-message .message-sender';
+  const skip='script,style,textarea,[contenteditable="true"],.ru-identity-name,.ru-identity-more,.bio-body,.editor-content,.journal-entry-content,.chat-message .message-sender';
   let node;
   while((node=walker.nextNode())) {
-    if(node.parentElement?.closest(skip)) continue;
     const value=node.nodeValue,trim=value.trim();
-    if(!trim||trim===actorName) continue;
-    const exact=lexicon[trim] || displayName(trim);
+    if(!trim || trim===actorName || node.parentElement?.closest(skip)) continue;
+    const exact=Object.hasOwn(lexicon,trim) ? lexicon[trim] : displayName(trim);
     const tr=exact!==trim?value.replace(trim,exact):translateText(value);
     if(tr!==value) node.nodeValue=tr;
   }
   for(const el of root.querySelectorAll('[title],[placeholder],[aria-label]')) for(const attr of ['title','placeholder','aria-label']) {
-    const value=el.getAttribute(attr);if(!value||value===actorName)continue;
+    const value=el.getAttribute(attr);if(!value||value===actorName||el.closest?.(skip))continue;
     const tr=translateText(value);if(tr!==value)el.setAttribute(attr,tr);
   }
-  // Presentation uses Russian; preUpdate hooks restore recognized canonical keys.
+  // Stored Russian titles are resolved by canonicalName in the rules.
   for(const input of root.querySelectorAll('input[type="text"]')) {
     if(input.name==='name'&&actorName) continue;
     if(input.name==='name'||/system\.(powers|levels)\..*\.name$/.test(input.name)) {
@@ -33,8 +31,12 @@ function localizeApplication(app,html) {
   const isSystem=app?.options?.classes?.includes?.('vtm-v20')||root.closest?.('.vtm-v20')||root.matches?.('.vtm-v20')||root.querySelector('.vtm-v20')||app?.document?.pack?.startsWith('vtm-v20.')||app?.collection?.collection?.startsWith('vtm-v20.')||/compendium|settings-config/.test(root.id||'');
   if(!isSystem)return;
   const actorName=app?.document?.documentName==='Actor'?app.document.name:null;
+  // The same element can survive a rename and a partial render.
+  const current = observers.get(root);
+  if (current) current.actorName = actorName;
   translateRoot(root,{actorName});
-  if(!observers.has(root)) {
+  if (!current) {
+    const state = {actorName};
     // Most V20 sheet updates rebuild only a small area (blood buff, status,
     // quick actions). Translating the entire multi-page sheet on every
     // MutationObserver notification caused long stalls with Blood Buff.
@@ -53,7 +55,8 @@ function localizeApplication(app,html) {
       scheduled=true;
       requestAnimationFrame(()=>{
         scheduled=false;
-        const targets=[...pending].filter(el=>el?.isConnected);
+        const {actorName} = state;
+        const targets=[...pending].filter(el=>el?.isConnected && root.contains(el));
         pending.clear();
         // Avoid walking a parent and its child twice. At many roots, one
         // traversal is cheaper, e.g. a complete sheet tab refresh.
@@ -62,7 +65,7 @@ function localizeApplication(app,html) {
           translateRoot(el,{actorName});
       });
     });
-    observer.observe(root,{subtree:true,childList:true,characterData:true});observers.set(root,observer);
+    observer.observe(root,{subtree:true,childList:true,characterData:true});observers.set(root,state);
   }
 }
 function restoreItemKeys(doc,changes) {

@@ -20,7 +20,7 @@ const customStart = WEAPONS.findIndex(it=>it.name==='Blessed Macuahuitl');
 if(customStart>=0) WEAPONS.splice(customStart);
 export const catalogs = {DISCIPLINES,BACKGROUNDS,MERITS,FLAWS,WEAPONS,ARMOR,PATHS,RITUALS};
 export {displayName, canonicalName} from './naming.mjs';
-import {displayName, canonicalName} from './naming.mjs';
+import {displayName, canonicalName, invalidateNames} from './naming.mjs';
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function localizeCatalogs() {
   for(const group of Object.values(catalogs)) for(const item of group) {
@@ -80,6 +80,7 @@ export function localizeCatalogs() {
     it.system.description=it.system.description?.replaceAll('Харизма','Обаяние').replaceAll('Храбрость','Смелость');
     for(const power of Object.values(it.system.powers||{})) power.desc=power.desc?.replaceAll('Харизма','Обаяние').replaceAll('Храбрость','Смелость');
   }
+  invalidateNames(); // power and background level names were added above
 }
 localizeCatalogs();
 export const clanDocuments=VTM.clans.map(name=>({

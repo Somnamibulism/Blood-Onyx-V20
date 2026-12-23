@@ -1,0 +1,1 @@
+Blood Onyx V20 1.2.0-ru.39 — validated against ru.38; 367 passing tests.
