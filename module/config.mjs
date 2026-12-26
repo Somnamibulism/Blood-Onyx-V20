@@ -1,3 +1,4 @@
+import {lines} from './bloodlines.mjs';
 export const VTM = {};
 
 VTM.attributes = {
@@ -46,6 +47,10 @@ VTM.clanDisciplines = {
   'Pander':           [],
 };
 
+for(const [id,[label,disciplines]] of Object.entries(lines)){
+  VTM.clans.push(id);
+  VTM.clanDisciplines[id]=disciplines;
+}
 VTM.generationTable = {
   3:  { maxBlood: 100, bloodPerTurn: 20, traitMax: 10 },
   4:  { maxBlood: 50,  bloodPerTurn: 10, traitMax: 9 },

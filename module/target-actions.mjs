@@ -1,3 +1,8 @@
+import {parseAmmoCapacity,ammoRemaining} from './sheet-values.mjs';
+const exchangeQueue={};
+import { serialize, onceOnly, syncCondition, remember, capture } from './transactions.mjs';
+import { spendBlood } from './blood-ledger.mjs';
+import { disciplineLevel } from './discipline-effects.mjs';
 // Shared V20 scene targeting and actor health/status application.
 // A token (rather than an actor prototype) is the unit of targeting: unlinked
 // NPC tokens must not accidentally modify every copy of the same creature.
@@ -16,7 +21,7 @@ export const TARGET_STATUSES = [
 ];
 
 const pending = new Map();
-const MAX_EFFECT_AMOUNT = 20;
+const MAX_EFFECT_AMOUNT = 60;
 
 export function sceneTargets() {
   return (canvas?.ready ? (canvas.tokens?.placeables ?? []) : [])
@@ -86,16 +91,51 @@ function locate(data) {
   return data.targetActorId ? game.actors.get(data.targetActorId) : null;
 }
 
-async function localEffect(actor, data) {
-  if (data.kind === 'heal') {
-    const { counts, healed } = healCounts(actor.system, data.amount, data.damageType);
-    if (healed) await actor.update(rebuildTrack(actor.system, counts));
-    return { applied: healed };
+export function localEffect(actor,data,source=actor){
+  const key=data.requestId?JSON.stringify([data.requesterId,data.requestId]):null;
+  const signature=JSON.stringify([actor.uuid||actor.id,data.kind,data.itemId,data.amount,data.damageType,data.statusId,data.sourceActorId]);
+  const perform=()=>serialize(actor,async()=>{
+    if(data.kind==='ammo'){
+      if(source!==actor)throw Error('Нужно собственное оружие.');
+      const item=actor.items.get(data.itemId);
+      if(!item||item.type!=='weapon')throw Error('Оружие недоступно.');
+      const capacity=parseAmmoCapacity(item.system.capacity),n=ammoRemaining(item.system);
+      if(!capacity||!Number.isInteger(data.amount)||data.amount<0||data.amount>n)throw Error('Недостаточно патронов.');
+      const before=capture(item,['system.ammo']);
+      await item.update({'system.ammo':String(data.amount?n-data.amount:capacity)});
+      remember(actor,item,'Боеприпасы · '+item.name,before);
+      return {applied:data.amount};
+    }
+    const before=capture(actor,['system.health.levels','system.health.extra']);
+    const result=await writeEffect(actor,data,source);
+    if(data.kind!=='status'&&result.applied){
+      remember(actor,actor,data.kind==='damage'?'Урон':'Лечение',before);
+      try{await syncCondition(actor,data.targetTokenId?{id:data.targetTokenId}:null)}catch(e){globalThis.ui?.notifications?.warn('Здоровье записано. Проверь статус участника боя.')}
+    }
+    return result;
+  });
+  // Keep reciprocal cross-actor heals from taking the two queues in reverse order.
+  return onceOnly(key,signature,()=>data.kind==='obeah'?serialize(exchangeQueue,perform):perform());
+}
+async function writeEffect(actor,data,source){
+  if(data.kind==='heal'||data.kind==='obeah'){
+    const {counts,healed}=healCounts(actor.system,data.amount,data.damageType);
+    if(data.kind==='obeah'&&(!healed||disciplineLevel(source,'Obeah')<3||(source===actor||source.uuid&&source.uuid===actor.uuid)))throw Error('Проверь уровень Обеа и раны цели.');
+    const before=capture(actor,['system.health.levels','system.health.extra']);
+    if(healed)await actor.update(rebuildTrack(actor.system,counts));
+    const cost=healed*(data.damageType==='aggravated'?2:1);
+    if(data.kind==='obeah'){
+      try{
+        const result=await spendBlood(source,cost,{reason:'obeah-corpore-sano',requestId:'obeah:'+data.requestId});
+        if(!result)throw Error('Оплата Обеа не прошла.');
+      }catch(e){await actor.update(before);throw e;}
+    }
+    return {applied:healed,cost};
   }
-  if (data.kind === 'damage') {
-    const total = Math.max(0, Math.min(Math.trunc(data.amount) || 0, MAX_EFFECT_AMOUNT));
-    if (total) await actor.update(rebuildTrack(actor.system, damageCounts(actor.system, total, data.damageType)));
-    return { applied: total };
+  if(data.kind==='damage'){
+    const total=Math.max(0,Math.min(Math.trunc(data.amount)||0,trackSize(actor.system)*3));
+    if(total)await actor.update(rebuildTrack(actor.system,damageCounts(actor.system,total,data.damageType)));
+    return {applied:total};
   }
   if (data.kind === 'status') {
     if (!TARGET_STATUSES.some(s => s.id === data.statusId)) throw new Error('Неизвестный статус.');
@@ -106,23 +146,29 @@ async function localEffect(actor, data) {
   throw new Error('Неизвестное действие над целью.');
 }
 
-// For player-owned actors update immediately; a GM applies updates to foreign
-// actor sheets in multiplayer. The first active GM handles each request once.
+// All clients with a connected GM route effects through the same queue.
 export async function applyTargetEffect({ source, token = null, actor = null, item = null, kind, amount = 1, damageType = 'normal', statusId = null } = {}) {
   const target = token?.actor || actor;
+  const game=globalThis.game||{};
   if (!target || !source) throw new Error('Не указаны источник или цель.');
-  if (!['heal','damage','status'].includes(kind)) throw new Error('Неизвестный вид эффекта.');
-  const safeAmount = Math.max(0, Math.min(Math.trunc(amount) || 0, MAX_EFFECT_AMOUNT));
+  if (!['heal','damage','status','obeah','ammo'].includes(kind)) throw new Error('Неизвестный вид эффекта.');
+  const safeAmount = Math.max(0, Math.min(Math.trunc(amount) || 0, kind==='ammo'?10000:MAX_EFFECT_AMOUNT));
+  if(kind==='obeah'&&(source===target||source.uuid&&source.uuid===target.uuid)){
+    const paid=await spendBlood(source,safeAmount,{kind:'obeahSelf',damageType,reason:'obeah-corpore-sano'});
+    if(!paid)throw Error('Самолечение не выполнено.');
+    return {applied:paid.healed,cost:paid.paid};
+  }
+  const requestId=globalThis.foundry?.utils?.randomID?.()||globalThis.crypto.randomUUID();
   const req = {
-    sourceActorId: source.id, sourceTokenId: canvas?.tokens?.placeables.find(t => t.actor === source)?.id || null,
-    targetTokenId: token?.id || canvas?.tokens?.placeables.find(t => t.actor === target)?.id || null,
+    sceneId:globalThis.canvas?.scene?.id,
+    requestId,requesterId:game.user?.id,sourceActorId: source.id, sourceTokenId: source.isToken ? (source.token?.id||globalThis.canvas?.tokens?.placeables?.find(t => t.actor === source)?.id||null) : null,
+    targetTokenId: token?.id || (target.isToken ? target.token?.id||globalThis.canvas?.tokens?.placeables?.find(t=>t.actor===target)?.id : null) || null,
     targetActorId: target.isToken ? null : target.id,
     itemId: item?.id || null, kind, amount: safeAmount, damageType, statusId,
   };
-  if (game.user.isGM || target.isOwner) return localEffect(target, req);
-  const gm = game.users.find(u => u.active && u.isGM);
-  if (!gm) throw new Error('Для изменения чужого листа нужен подключённый ведущий.');
-  const requestId = foundry.utils.randomID();
+  const gm=game.users?.activeGM||game.users?.filter?.(u=>u.active&&u.isGM).sort((a,b)=>a.id.localeCompare(b.id))[0];
+  if(!game.user||game.user.id===gm?.id||(!gm&&(game.user.isGM||target.isOwner!==false)))return localEffect(target,req,source);
+  if(!gm)throw Error('Для изменения чужого листа нужен подключённый ведущий.');
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => { pending.delete(requestId); reject(new Error('Ведущий не ответил на изменение цели.')); }, 10000);
     pending.set(requestId, { resolve, reject, timeout });
@@ -141,17 +187,19 @@ export function bindTargetEffectSockets() {
       return;
     }
     if (data?.action !== 'vtmTargetEffect' || !game.user.isGM) return;
-    const gm = game.users.filter(u => u.active && u.isGM).sort((a,b) => a.id.localeCompare(b.id))[0];
+    const gm = game.users.activeGM || game.users.filter(u => u.active && u.isGM).sort((a,b) => a.id.localeCompare(b.id))[0];
     if (gm?.id !== game.user.id) return;
     let result, error;
     try {
+      if((data.sourceTokenId||data.targetTokenId)&&data.sceneId&&globalThis.canvas?.scene?.id!==data.sceneId)throw Error('Рассказчик находится на другой сцене.');
       const user = game.users.get(data.requesterId);
       const source = data.sourceTokenId ? canvas.tokens?.get(data.sourceTokenId)?.actor : game.actors.get(data.sourceActorId);
       const target = locate(data);
-      if (!user?.active || !source || !target || !source.testUserPermission(user, 'OWNER')) throw new Error('Нет прав на применение эффекта.');
+      if (!user?.active || !source || !target || (!user.isGM&&!source.testUserPermission(user, 'OWNER'))) throw new Error('Нет прав на применение эффекта.');
       if (data.itemId && !source.items.get(data.itemId)) throw new Error('Способность не найдена.');
-      if (!['heal','damage','status'].includes(data.kind)) throw new Error('Недопустимый тип эффекта.');
-      result = await localEffect(target, data);
+      if (!['heal','damage','status','obeah','ammo'].includes(data.kind)) throw new Error('Недопустимый тип эффекта.');
+      if(!data.requestId)throw Error('Нет номера действия.');
+      result = await localEffect(target, data,source);
     } catch (e) { error = e.message || 'Ошибка применения эффекта.'; }
     game.socket.emit('system.vtm-v20', { action: 'vtmTargetEffectResult', requesterId: data.requesterId, requestId: data.requestId, result, error });
   });

@@ -1,3 +1,4 @@
+import { snapshot } from './transactions.mjs';
 /** Synchronize clan Disciplines on an ordinary vampire sheet.
  *  Old clan-specific Disciplines are removed when the clan changes, even if
  *  dots were allocated. Shared clan Disciplines retain their dot ratings.
@@ -79,6 +80,7 @@ export async function syncClanDisciplines(actor, previousClan, nextClan) {
 }
 
 async function synchronize(actor, previousClan, nextClan) {
+  if(previousClan)await snapshot(actor,previousClan);
   const previous = new Set(clanDisciplinesFor(canonicalName(previousClan), VTM.clanDisciplines).map(x => canonicalName(x).toLowerCase()));
   const next = new Set(clanDisciplinesFor(canonicalName(nextClan), VTM.clanDisciplines).map(x => canonicalName(x).toLowerCase()));
   const obsolete = Array.from(actor.items).filter(item => {

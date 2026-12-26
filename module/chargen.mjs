@@ -1,3 +1,4 @@
+import { replaceBuild, serialize } from './transactions.mjs';
 import { VTM } from './config.mjs';
 import { initialRatings } from './virtue-derivation.mjs';
 import { TRAIT_DESCRIPTIONS } from './trait-descriptions.mjs';
@@ -477,7 +478,7 @@ export class ChargenWizard {
 
     el.querySelector('.chargen-back')?.addEventListener('click', () => { this.step--; this.sheet.render(); });
     el.querySelector('.chargen-next')?.addEventListener('click', () => this._next());
-    el.querySelector('.chargen-finish')?.addEventListener('click', () => this._finish());
+    el.querySelector('.chargen-finish')?.addEventListener('click', () => this._finish().catch(e=>ui.notifications.error('Создание прервано. '+e.message)));
 
     switch (this.step) {
       case 0: this._listenConcept(el); break;
@@ -841,6 +842,16 @@ export class ChargenWizard {
   // -- Apply to actor ---------------------------------------------------
 
   async _finish() {
+    if(this._isFinishing || this._finished)return;
+    this._isFinishing=true;
+    try {
+      if (this.actor.items?.some?.(i=>['discipline','background','merit'].includes(i.type)) && globalThis.confirm &&
+          !confirm('Пересоздать персонажа? Характеристики, дисциплины, факты биографии и достоинства будут заменены. Сохраним одну резервную копию.'))return;
+      await serialize(this.actor,()=>this._saveBuild());
+      this._finished=true;
+    }finally{this._isFinishing=false;}
+  }
+  async _saveBuild() {
     this._syncGenerationFromBackground();
     const d = this.d;
     const fb = d.fb;
@@ -878,7 +889,11 @@ export class ChargenWizard {
       update['flags.vtm-v20.virtueLabels'] = { ...d.virtueLabels };
     }
 
-    await this.actor.update(update, { vtmSkipClanAuto: true });
+    update['flags.vtm-v20.virtueWillpowerAdjustment']=fb.willpower||0;
+    update['flags.vtm-v20.virtueHumanityAdjustment']=fb.humanity||0;
+    update['flags.vtm-v20.virtueManualHumanity']=false;
+    update['flags.vtm-v20.virtueManualWillpower']=false;
+    update['flags.vtm-v20.virtueLabels']={...d.virtueLabels};
 
     // Build items from compendium UUIDs when available
     const items = [];
@@ -968,18 +983,7 @@ export class ChargenWizard {
       .filter(item => chargenItemTypes.has(item.type))
       .map(item => item.id);
 
-    this._isFinishing = true;
-    try {
-      if (existingItemIds.length) {
-        await this.actor.deleteEmbeddedDocuments('Item', existingItemIds);
-      }
-      if (items.length) {
-        await this.actor.createEmbeddedDocuments('Item', items);
-      }
-    } finally {
-      this._isFinishing = false;
-    }
-
+    await replaceBuild(this.actor,items,existingItemIds,update);
     ui.notifications.info(`${this.actor.name} создан.`);
     this.sheet._closeChargen();
   }

@@ -409,7 +409,7 @@ export async function rollDicePool(actor, { trait, trait2, label, pool, difficul
   if (result.spendWillpower && !virtueRoll && !actor.getFlag('vtm-v20', 'wpSpent')) {
     const left = actor.system.willpower?.value || 0;
     if (left < 1) { ui.notifications.warn('Воля закончилась.'); return null; }
-    await actor.update({ 'system.willpower.value': left - 1 });
+    if(!(await spendBlood(actor,0,{wp:1,reason:'Воля'})))return null;
     await actor.setFlag('vtm-v20', 'wpSpent', true);
   }
   if (result.bloodBoost) {

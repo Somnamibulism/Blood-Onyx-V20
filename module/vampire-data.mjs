@@ -125,6 +125,8 @@ export class VampireData extends foundry.abstract.TypeDataModel {
     // The Beast feels no pain: frenzy and the Red Fear ignore wound penalties
     if (this.parent?.statuses?.has(FRENZY_STATUS_ID) || this.parent?.statuses?.has(ROTSCHRECK_STATUS_ID)) this.woundPenalty = 0;
 
+    const pain=Math.max(0,...(this.parent?.getFlag('vtm-v20','nightEffects')||[]).map(e=>e.penalty||0));
+    if(pain&&this.woundPenalty!==null)this.woundPenalty-=pain;
     if (this.parent) this.movement = computeMovement(this.parent);
   }
 }

@@ -31,6 +31,8 @@
   <div class="ru-identity-field" title="Маска"><span>Маска</span><strong>{{demeanorDisplay}}</strong></div>
   <div class="ru-identity-vitals" title="Здоровье, временная Воля и кровь"><button type="button" class="ru-roll-initiative ru-identity-initiative" title="Бросить инициативу V20 и записать результат в трекер боя"><i class="fas fa-dice"></i> Инициатива</button><span><i class="fas fa-heart"></i> {{healthSummary}}</span><span><i class="fas fa-brain"></i> Воля {{system.willpower.value}}/{{system.willpower.max}}</span>{{#if isVampire}}<span><i class="fas fa-tint"></i> Кровь {{system.blood.value}}/{{system.blood.max}}</span>{{/if}}</div>
   <div class="ru-identity-more">
+    {{#if canUnlockSheet}}<span class="bo-entry"><button type="button" class="bo-launch">{{#if isGM}}Панель Рассказчика{{else}}Развитие · {{system.experience.current}} опыта{{/if}}</button></span>{{/if}}
+    {{#if boAsleep}}<span>Торпор · {{boAsleep}}</span>{{/if}}
     {{#if system.sire}}<span title="Сир: {{system.sire}}">Сир: <b>{{system.sire}}</b></span>{{/if}}
     {{#if system.concept}}<span title="Концепция: {{system.concept}}">Концепция: <b>{{system.concept}}</b></span>{{/if}}
     {{#if system.apparentAge}}<span title="Возраст: {{system.apparentAge}} / {{system.trueAge}}">Возраст: <b>{{system.apparentAge}}{{#if system.trueAge}} / {{system.trueAge}}{{/if}}</b></span>{{/if}}
@@ -646,15 +648,15 @@
         </div>
 
         <div class="section-block">
-          <h3>Experience</h3>
+          <h3>Опыт {{#if canUnlockSheet}}<button type="button" class="bo-launch" data-view="xp">Развитие</button>{{/if}}</h3>
           <div class="exp-fields">
             <div class="field">
               <label>Unspent</label>
-              <input type="number" name="system.experience.current" value="{{system.experience.current}}" min="0" />
+              <input type="number" name="system.experience.current" {{#unless isGM}}readonly{{/unless}} value="{{system.experience.current}}" min="0" />
             </div>
             <div class="field">
               <label>Total</label>
-              <input type="number" name="system.experience.total" value="{{system.experience.total}}" min="0" />
+              <input type="number" name="system.experience.total" {{#unless isGM}}readonly{{/unless}} value="{{system.experience.total}}" min="0" />
             </div>
           </div>
         </div>

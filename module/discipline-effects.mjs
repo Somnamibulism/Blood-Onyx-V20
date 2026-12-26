@@ -83,6 +83,7 @@ export function effectiveTraitValue(actor, path) {
   if (['strength', 'dexterity', 'stamina'].includes(attr)) {
     val += (actor.getFlag('vtm-v20', 'bloodBuffs')?.[attr] || 0);
   }
+  if (path.startsWith('attributes.'))for(const e of actor.getFlag?.('vtm-v20','nightEffects')||[])if(e.kind==='shape'&&e.attr===attr)val=Math.max(0,Math.min(10,val+e.delta));
   val += itemTraitBonus(actor, path);
   return val;
 }

@@ -551,13 +551,13 @@ export class VtmItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
           }
           const cur = actor.system.blood?.value || 0;
           if (cur < healing.cost) return ui.notifications.warn('Недостаточно крови.');
-          // Actual deduction and the healed wound are distinct actor updates.
-          if (!(await spendBlood(actor,healing.cost,{reason:'obeah-corpore-sano'}))) return;
+          if(this._healing)return;
+          this._healing=true;
           try {
             const result = await applyTargetEffect({ source: actor, item: this.document, token: picked.token,
-              kind: 'heal', amount: healing.amount, damageType: healing.type });
-            await whisperActivation(actor, `Обеа III: Здоровье тела → ${picked.actor.name}`, `Исцелено: ${result.applied} ур. Цена: ${healing.cost} крови.`, `${healing.cost} blood`);
-          } catch (error) { ui.notifications.error(error.message || 'Не удалось исцелить цель.'); }
+              kind: 'obeah', amount: healing.amount, damageType: healing.type });
+            await whisperActivation(actor, `Обеа III: Здоровье тела → ${picked.actor.name}`, `Исцелено: ${result.applied} ур. Цена: ${result.cost} крови.`, `${result.cost} blood`);
+          } catch (error) { ui.notifications.error(error.message || 'Не удалось исцелить цель.'); } finally {this._healing=false;}
           return;
         }
         if (power.effectKind && power.effectKind !== 'none' && !power.primary) {

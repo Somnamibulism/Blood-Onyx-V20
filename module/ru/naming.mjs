@@ -1,3 +1,4 @@
+import {labels} from '../bloodlines.mjs';
 import {names} from './data.mjs';
 import {extraNames} from './extra.mjs';
 import {lexicon, lexiconRevision} from './lexicon.mjs';
@@ -11,7 +12,7 @@ const legacyNames = Object.fromEntries(Object.entries({
   'Смертоносность':'Quietus', 'Изменчивость':'Vicissitude',
 }).map(([text,id])=>[text.toLowerCase(),id]));
 export function displayName(value) {
-  for (const table of [names, extraNames, lexicon]) if (Object.hasOwn(table, value)) return table[value];
+  for (const table of [labels, names, extraNames, lexicon]) if (Object.hasOwn(table, value)) return table[value];
   return value;
 }
 let reverse, revision;
@@ -20,7 +21,7 @@ export function canonicalName(value) {
   if (value == null) return '';
   if (!reverse || revision !== lexiconRevision) {
     reverse = new Map(Object.entries(legacyNames));
-    for (const table of [names, extraNames, lexicon]) {
+    for (const table of [labels, names, extraNames, lexicon]) {
       for (const [key, ru] of Object.entries(table)) {
         const lower = ru.toLowerCase();
         if (!reverse.has(lower)) reverse.set(lower, key);

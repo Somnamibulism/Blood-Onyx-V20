@@ -98,6 +98,8 @@ export class MortalData extends foundry.abstract.TypeDataModel {
     this.rawWoundPenalty = this.woundPenalty;
     if (this.parent?.getFlag('vtm-v20', 'wpIgnoreWounds')) this.woundPenalty = 0;
 
+    const pain=Math.max(0,...(this.parent?.getFlag('vtm-v20','nightEffects')||[]).map(e=>e.penalty||0));
+    if(pain&&this.woundPenalty!==null)this.woundPenalty-=pain;
     if (this.parent) this.movement = computeMovement(this.parent);
   }
 }

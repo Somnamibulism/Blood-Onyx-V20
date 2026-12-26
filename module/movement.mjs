@@ -25,7 +25,8 @@ export function computeMovement(actor) {
     if (sys.health.levels[keys[i]] > 0) { worst = keys[i]; break; }
   }
   let curLabel = 'Run', curValue = run;
-  if (!actor.getFlag('vtm-v20', 'wpIgnoreWounds')) {
+  if (actor.getFlag('vtm-v20','torpor')?.active || worst==='incapacitated') {curLabel='None';curValue=0;}
+  else if (!actor.getFlag('vtm-v20', 'wpIgnoreWounds')) {
     switch (worst) {
       case 'incapacitated': curLabel = 'None'; curValue = 0; break;
       case 'crippled': curLabel = 'Crawl'; curValue = crawl; break;

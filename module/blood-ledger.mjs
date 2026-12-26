@@ -1,3 +1,4 @@
+import { serialize, syncCondition, capture, remember } from './transactions.mjs';
 import {countDamage, rebuildTrack, trackSize} from './health-track.mjs';
 import {disciplineLevel} from './discipline-effects.mjs';
 
@@ -95,7 +96,7 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
     const amount = Number(op.amount), wp = Number(op.wp || 0);
     if (!Number.isInteger(amount) || amount < 0 || !Number.isInteger(wp) || wp < 0 || wp > 20 || amount > 100 || (!amount && !wp))
       return error('Некорректная стоимость действия.');
-    const kinds = ['spend','restore','heal','healFailure','buff','activation','celerityRaw'];
+    const kinds = ['obeahSelf','spend','restore','heal','healFailure','buff','activation','celerityRaw'];
     const kind = op.kind || 'spend';
     if (!kinds.includes(kind)) return error('Неизвестный вид расхода крови.');
     const scope = clone(scopeFor(ledger,context));
@@ -116,6 +117,17 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
     if (kind === 'restore') {
       paid = 0;
       changes['system.blood.value'] = Math.min(Number(actor.system.blood?.max ?? blood + amount), blood + amount);
+    }
+    if(kind==='obeahSelf'){
+      if(disciplineLevel(actor,'Obeah')<3)return error('Требуется Обеа III.');
+      const counts=countDamage(actor.system);
+      const agg=op.damageType==='aggravated';
+      healed=Math.min(amount,agg?counts.agg:counts.leth+counts.bash);
+      if(!healed)return error('Таких ран больше нет.');
+      paid=healed*(agg?2:1);
+      if(agg)counts.agg-=healed;
+      else{const n=Math.min(counts.leth,healed);counts.leth-=n;counts.bash-=healed-n;}
+      Object.assign(changes,rebuildTrack(actor.system,counts));
     }
     if (kind === 'heal') {
       const counts = countDamage(actor.system);
@@ -168,8 +180,12 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
       return error('На этот раунд лимит расхода крови уже исчерпан.');
     if (kind !== 'restore' && (paid > blood || wp > currentWp)) return error('Недостаточно крови или Воли.');
     const actualLoss = kind === 'restore' ? 0 : Math.min(blood,paid + penalty);
-    if (kind !== 'restore') changes['system.blood.value'] = blood - actualLoss;
+    if (kind !== 'restore' && amount) changes['system.blood.value'] = blood - actualLoss;
     if (wp) changes['system.willpower.value'] = currentWp - wp;
+    if(op.wpFlag){
+      if(!['wpSpent','wpIgnoreWounds'].includes(op.wpFlag)||wp!==1||actor.getFlag(NS,op.wpFlag))return error('Воля уже активирована или недоступна.');
+      changes['flags.'+NS+'.'+op.wpFlag]=true;
+    }
     if (exempt) scope.exemptSpent = (scope.exemptSpent || 0) + actualLoss;
     else scope.spent = (scope.spent || 0) + actualLoss;
     const result = {ok:true,requestId:request.requestId,paid:actualLoss,healed,blood:changes['system.blood.value'],spent:scope.spent,exemptSpent:scope.exemptSpent,
@@ -197,7 +213,10 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
       if (!key.includes('.')) changes[`flags.${NS}.${FLAG}.freeReceipts.-=${key}`] = null;
     }
     // Blood, optional WP/health/buff and its durable receipt are one document update.
+    const before=globalThis.game?.user?.isGM?capture(actor,Object.keys(changes).filter(k=>!k.includes('.-='))):null;
     await actor.update(changes,{vtmBloodTransaction:request.requestId});
+    if(before)remember(actor,actor,op.reason||'Ресурсы',before);
+    if(changes['system.health.levels'])try{await syncCondition(actor);}catch(e){globalThis.ui?.notifications?.warn('Проверь статус участника боя.');}
     return {...result,ledger};
   }
   async function handle(request) {
@@ -210,7 +229,7 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
       const actor = await resolve(key);
       if (!actor || identity(actor) !== key) return error('Персонаж больше не доступен.');
       if (!gm() && bloodCombatContext(actor,game)) return error('Для расхода крови в бою нужна активная ведущая.');
-      try {return await commit(request,actor);} catch (err) {return error(`Не удалось сохранить расход крови: ${err.message || err}`);}
+      try {return await serialize(actor,()=>commit(request,actor));} catch (err) {return error(`Не удалось сохранить расход крови: ${err.message || err}`);}
     }).catch(err=>error(`Не удалось сохранить расход крови: ${err.message || err}`));
     queues.set(key,task);
     try {return await task;} finally {if (queues.get(key) === task) queues.delete(key);}
@@ -263,7 +282,7 @@ export function createBloodLedgerClient({getGame, resolveActor, randomID, timeou
   }
   async function local(actor,data) {
     const key=identity(actor), previous=queues.get(key)||Promise.resolve();
-    const task=previous.catch(()=>{}).then(()=>commit(data,actor)).catch(err=>error(`Не удалось сохранить расход крови: ${err.message || err}`));queues.set(key,task);
+    const task=previous.catch(()=>{}).then(()=>serialize(actor,()=>commit(data,actor))).catch(err=>error(`Не удалось сохранить расход крови: ${err.message || err}`));queues.set(key,task);
     try{return await task;}finally{if(queues.get(key)===task)queues.delete(key);}
   }
   return {request,handle,bind,state,budget};

@@ -1,3 +1,5 @@
+import { syncCondition, serialize, combatantFor } from './transactions.mjs';
+import { spendBlood } from './blood-ledger.mjs';
 import { renderDamageCard } from './combat-report.mjs';
 import { auditDice, snapshotHealth, healthChangeAudit } from './combat-report.mjs';
 import { pickSceneTarget, applyTargetEffect } from './target-actions.mjs';
@@ -363,8 +365,9 @@ export function computeSoakPool(actor, { dmgType, fireOrSunlight = false, bypass
     ? (!isAgg || (canAttemptAggravatedSoak && skinAdder && !fireOrSunlight && aggravatedSource === 'claws'))
     : dmgType === 'bashing';
   const armor = bypassArmor || fireOrSunlight || !canAttemptAggravatedSoak ? 0 : armorRating;
+  const spectral=isAgg||fireOrSunlight?0:Math.max(0,...(actor.getFlag('vtm-v20','nightEffects')||[]).map(e=>e.armor||0));
   const pool = canAttemptAggravatedSoak
-    ? Math.max(0, (useStamina ? stamina : 0) + fortLevel + armor)
+    ? Math.max(0, (useStamina ? stamina : 0) + fortLevel + armor + spectral)
     : 0;
   const parts = [];
   if (!canAttemptAggravatedSoak) {
@@ -372,6 +375,7 @@ export function computeSoakPool(actor, { dmgType, fireOrSunlight = false, bypass
   } else {
     if (useStamina) parts.push(`Выносливость ${stamina}`);
     if (fortLevel) parts.push(`Стойкость ${fortLevel}`);
+    if(spectral)parts.push(`Валерен +${spectral}`);
     if (armor) parts.push(`Броня ${armor}`);
     if (!pool) parts.push('Нет доступного пула поглощения');
     if (fireOrSunlight && armorRating) parts.push('Обычная броня не защищает от огня и солнца');
@@ -454,41 +458,9 @@ async function applyDazed(actor, {source = null, token = null} = {}) {
   }]);
 }
 
-function isIncapacitated(actor) {
-  return actor.system.health?.levels?.incapacitated > 0;
-}
-
 export async function checkIncapacitated(actor, opts = {}) {
-  if (isIncapacitated(actor)) await applyIncapacitated(actor, opts);
-}
-
-async function applyIncapacitated(actor, {source = null, token = null} = {}) {
-  if (hasStatus(INCAPACITATED_STATUS_ID, actor)) return;
-  if (!game.user.isGM && actor.isOwner === false) {
-    if (!source) return;
-    await applyTargetEffect({source, actor, token, kind: 'status', statusId: INCAPACITATED_STATUS_ID});
-    return;
-  }
-  const existing = CONFIG.statusEffects.find(e => e.id === INCAPACITATED_STATUS_ID);
-  const icon = existing?.img ?? existing?.icon ?? 'systems/vtm-v20/VTM icons/incapacitated.svg';
-  const name = existing?.name ?? 'Incapacitated';
-  await actor.createEmbeddedDocuments('ActiveEffect', [{
-    name, label: name, icon, img: icon,
-    origin: 'status',
-    statuses: [INCAPACITATED_STATUS_ID],
-    ...statusIconVisibility(),
-    flags: { core: { statusId: INCAPACITATED_STATUS_ID } },
-  }]);
-
-  // Mark combatant as defeated so they're skipped in init/declaration/resolution
-  const combat = game.combat;
-  if (combat) {
-    const combatant = combat.combatants.find(c => c.actorId === actor.id);
-    if (combatant && !combatant.defeated) {
-      await combatant.update({ defeated: true });
-      ui.notifications.warn(`${actor.name} is incapacitated and out of combat.`);
-    }
-  }
+  if(!game.user?.isGM&&actor.isOwner===false)return;
+  return serialize(actor,()=>syncCondition(actor,opts.token));
 }
 
 // Mark a combat message as resolved. If we don't own the message, ask the GM to do it.
@@ -512,6 +484,7 @@ export function getCondition(actor) {
 // ── Phase 1: Attack Roll ────────────────────────────────────────────
 
 export async function rollAttack(attacker, atk, options = {}) {
+  if(attacker.getFlag?.('vtm-v20','torpor')?.active){ui.notifications.warn('Персонаж в торпоре.');return false;}
   // Explicitly choose any scene token, including friendlies and your own token.
   // This also sets Foundry's native target for defenses, cover and combat cards.
   if (options.targetTokenId === undefined) {
@@ -660,7 +633,7 @@ export async function rollAttack(attacker, atk, options = {}) {
   if (options.spendWillpower && !attacker.getFlag('vtm-v20', 'wpSpent')) {
     const wp = attacker.system.willpower?.value || 0;
     if (wp < 1) { ui.notifications.warn('Недостаточно Воли.'); return false; }
-    await attacker.update({ 'system.willpower.value': wp - 1 });
+    if(!(await spendBlood(attacker,0,{wp:1,reason:'Воля'})))return false;
     await attacker.setFlag('vtm-v20', 'wpSpent', true);
   }
 
@@ -886,7 +859,7 @@ async function runAbortFlow(defender, combatant, sheet, types, abortables, decl,
       ui.notifications.warn(`${defender.name} has no Willpower to spend.`);
       return null;
     }
-    await defender.update({ 'system.willpower.value': wpVal - 1 });
+    if(!(await spendBlood(defender,0,{wp:1,reason:'Воля'})))return null;
   } else {
     const wpMax = defender.system.willpower?.max || 1;
     const wpRoll = new Roll(`${wpMax}d10`);
@@ -1035,7 +1008,7 @@ export async function rollDefense(msg) {
   }
 
   const combat = game.combat;
-  const combatant = combat?.combatants.find(cb => cb.actor?.id === defender.id);
+  const combatant = combatantFor(defender,null,combat);
   const decl = combatant?.getFlag('vtm-v20', 'declaration');
   const isFullDef = decl?.fullDefense;
   const sheet = defender.sheet;
@@ -2117,34 +2090,8 @@ export async function applyHealthDamage(actor, amount, type, { source = null, to
     if (!source) throw new Error('Для изменения чужого персонажа не указан атакующий.');
     return applyTargetEffect({ source, actor, token, kind: 'damage', amount, damageType: type });
   }
-  const sys = actor.system;
-  const cap = trackSize(sys);
-  let { bash, leth, agg } = countDamage(sys);
-
-  // Add new damage: fill empty slots first, overflow upgrades lower types
-  const filled = agg + leth + bash;
-  const fits = Math.min(amount, cap - filled);
-  const overflow = amount - fits;
-
-  if (type === 'bashing') bash += fits;
-  else if (type === 'lethal') leth += fits;
-  else agg += fits;
-
-  for (let i = 0; i < overflow; i++) {
-    if (type === 'bashing' || type === 'lethal') {
-      // Bashing/lethal overflow: upgrade one bashing to lethal
-      if (bash > 0) { bash--; leth++; }
-    } else {
-      // Aggravated overflow: upgrade lethal to agg, or bashing to agg
-      if (leth > 0) { leth--; agg++; }
-      else if (bash > 0) { bash--; agg++; }
-    }
-  }
-
-  // Rebuild track with V20 ordering: agg on top, then lethal, then bashing
-  await actor.update(rebuildTrack(sys, { bash, leth, agg }));
+  return applyTargetEffect({source:source||actor,actor,token,kind:'damage',amount,damageType:type});
 }
-
 
 // ── Sweep & Knockdown ──────────────────────────────────────────────
 

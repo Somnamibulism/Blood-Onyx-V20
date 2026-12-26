@@ -35,8 +35,8 @@ test('Обеа, пять сил, русские названия, оригина
   assert.equal(obeah.system.powers.lvl3.cost,''); // переменная цена требует ручного учета
   assert.equal(obeah.system.powers.lvl4.cost,'2 Willpower');
 });
-test('У всех 20 дисциплин есть пояснение каждой из пяти точек',()=>{
-  assert.equal(catalogs.DISCIPLINES.length,21);
+test('У всех 29 дисциплин есть пояснение каждой из пяти точек',()=>{
+  assert.equal(catalogs.DISCIPLINES.length,29);
   for(const d of catalogs.DISCIPLINES){
     assert.equal(disciplineGuides[d.name]?.length,5,d.name);
     for(let n=1;n<=5;n++){

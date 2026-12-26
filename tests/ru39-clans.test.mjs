@@ -30,8 +30,8 @@ function actor() {
 const wizard=a=>new ChargenWizard(a,{render(){},_closeChargen(){}});
 const names=a=>a.items.map(i=>canonicalName(i.name)).sort();
 
-test('The 22 clan keys and Russian labels round-trip without collisions',()=>{
-  assert.equal(new Set(VTM.clans.map(displayName)).size,22);
+test('The 32 clan keys and Russian labels round-trip without collisions',()=>{
+  assert.equal(new Set(VTM.clans.map(displayName)).size,32);
   for(const key of VTM.clans) assert.equal(canonicalName(displayName(key)),key);
   assert.equal(displayName('Tzimisce'),'Новые Цимисхи');
   assert.equal(displayName('Old Clan Tzimisce'),'Старые Цимисхи');
@@ -39,7 +39,7 @@ test('The 22 clan keys and Russian labels round-trip without collisions',()=>{
 test('Legacy Russian names and GM edits resolve to one clan',()=>{
   game.items=[{name:'Цимисх',type:'clan',system:{weakness:'Своя',disciplines:['Ясновидение']}}];
   try {
-    assert.equal(clanOptions(VTM.clans).length,22);
+    assert.equal(clanOptions(VTM.clans).length,32);
     assert.deepEqual(clanDisciplinesFor('Новые Цимисхи',VTM.clanDisciplines),['Ясновидение']);
     assert.equal(clanItemInfo('Tzimisce').body,'Своя');
     assert.equal(canonicalName('Цимисхи'),'Tzimisce');

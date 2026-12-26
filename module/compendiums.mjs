@@ -1,3 +1,4 @@
+import {linePowers} from './bloodlines.mjs';
 import { russianDocument, displayName, canonicalName } from './ru/naming.mjs';
 import { EXTRA_PACKS } from './library-extras.mjs';
 import { PATHS } from './paths-data.mjs';
@@ -1275,7 +1276,8 @@ const RITUAL_CATEGORIES = [
   }
 ];
 
-const COMPENDIUM_VERSION = 1304;
+const COMPENDIUM_VERSION = 1305;
+DISCIPLINES.push(...linePowers);
 
 // Optional learned tradition, never automatically granted to a clan.
 DISCIPLINES.push({

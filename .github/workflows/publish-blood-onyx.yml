@@ -1,0 +1,56 @@
+name: Publish Blood Onyx V20
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "incoming/ru*-ready.txt"
+permissions:
+  contents: write
+concurrency:
+  group: blood-onyx-v20-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate and build
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./system.json').version")
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-ru\.([0-9]+)$ ]]
+          REV="${BASH_REMATCH[1]}"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -Fx "incoming/ru${REV}-ready.txt"
+            test -f "incoming/ru${REV}-ready.txt"
+          fi
+          find module tests -name '*.mjs' -print0 | xargs -0 -n1 node --check
+          node --check vtm-v20.mjs
+          node --test tests/*.test.mjs
+          python3 scripts/build-release.py
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+          echo "REV=$REV" >> "$GITHUB_ENV"
+      - name: Publish new release and verify bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ASSET="/tmp/blood-onyx-v20-ru${REV}.zip"
+          if gh release view "$TAG" >/dev/null 2>&1 || git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Version exists. Refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$TAG" "$ASSET" --target "$GITHUB_SHA" --title "Blood Onyx V20 ru.$REV" --notes-file "CHANGELOG-RU.$REV.md"
+          DOWNLOADED=$(mktemp)
+          gh release download "$TAG" --pattern "$(basename "$ASSET")" --output "$DOWNLOADED" --clobber
+          cmp "$ASSET" "$DOWNLOADED"
+          sha256sum "$ASSET"

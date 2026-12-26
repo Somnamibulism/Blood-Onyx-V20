@@ -1,3 +1,4 @@
+import {lines} from './bloodlines.mjs';
 import { canonicalName } from './ru/naming.mjs';
 // Shipped summaries for the clan weakness popup on the sheet header. The
 // Authentic Text Manager can replace any of them with the book's own wording.
@@ -26,9 +27,10 @@ export const CLAN_WEAKNESSES = {
   "Pander": "Panders share the Caitiff's lot: +2 difficulty on Social rolls with Kindred who despise the clanless, and no Status at character creation.",
 };
 
+for(const [id,line] of Object.entries(lines))CLAN_WEAKNESSES[id]=line[2];
 export function hasZeroAppearance(clan) {
   const key = canonicalName(clan).toLowerCase();
-  return key === 'nosferatu' || key === 'harbingers of skulls';
+  return key === 'samedi' || key === 'gargoyle' || key === 'nosferatu' || key === 'harbingers of skulls';
 }
 
 export function clanWeaknessInfo(name) {

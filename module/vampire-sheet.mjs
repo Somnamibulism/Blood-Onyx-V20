@@ -1,3 +1,7 @@
+import {parseAmmoCapacity,ammoRemaining,ammoLabel,fireModeInfo,signed,slotLabel,traitLabel,traitValue,damageDisplay,poolDisplay} from './sheet-values.mjs';
+import {openChronicle} from './chronicle.mjs';
+import { applyTargetEffect } from './target-actions.mjs';
+import { combatantFor } from './transactions.mjs';
 import { spendBlood, bloodBudgetLeft, bloodRoundState, bloodCombatContext } from './blood-ledger.mjs';
 import { rollDisciplinePower } from './item-sheet.mjs';
 import { quickLabel, quickActive, canQuickUse, useQuickPower, rating, cleanupUnavailableClaws } from './quick-combat-powers.mjs';
@@ -36,88 +40,6 @@ const RU_LIBRARY_SOURCES = {
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
-
-function parseAmmoCapacity(capacity) {
-  const parts = String(capacity || '').match(/\d+(?:\s*\+\s*\d+)?/g);
-  if (!parts?.length) return null;
-  const totals = parts.map(part => part.split('+')
-    .reduce((sum, n) => sum + (parseInt(n.trim(), 10) || 0), 0));
-  return Math.max(...totals);
-}
-
-function ammoRemaining(system) {
-  const ammo = String(system.ammo ?? '').trim();
-  if (/^\d+$/.test(ammo)) return parseInt(ammo, 10);
-  return parseAmmoCapacity(system.capacity);
-}
-
-function ammoLabel(system) {
-  const capacity = String(system.capacity || '').trim();
-  if (!capacity) return '';
-  const remaining = ammoRemaining(system);
-  return remaining === null ? '' : `${remaining} / ${capacity}`;
-}
-
-// Burst is the weapon's own toggle (a legacy star in the rate still counts);
-// full auto is any gun cycling 10+ rounds a turn, with system.fullAuto
-// overriding the two liars (the burst-only 93R at rate 15, the USAS-12 at 6).
-function fireModeInfo(atk) {
-  if (!atk?.isRanged) return null;
-  const rateStr = String(atk.rate || '');
-  const rateNum = parseInt(rateStr) || 0;
-  const burst = atk.burst === true || rateStr.includes('*');
-  const auto = atk.fullAuto === 'yes' || (atk.fullAuto !== 'no' && rateNum >= 10);
-  if (!burst && !auto) return null;
-  return { rateNum, burst, auto };
-}
-
-function signed(value) {
-  const n = Number(value) || 0;
-  return n > 0 ? `+${n}` : `${n}`;
-}
-
-// RAW Celerity extras park far below any real initiative so they flush
-// after everyone has acted; label them as what they are
-function slotLabel(init) {
-  return init <= -900 ? 'конец раунда' : `инициатива ${init}`;
-}
-
-function traitLabel(path) {
-  if (!path) return '';
-  if (path === 'willpower') return 'Воля';
-  if (path === 'humanity') return 'Человечность';
-  const [, key] = path.split('.');
-  if (!key) return path;
-  return game.i18n.localize(`VTM.${key.charAt(0).toUpperCase() + key.slice(1)}`);
-}
-
-function traitValue(system, path) {
-  if (!path) return 0;
-  if (path === 'willpower') return system.willpower?.max || 0;
-  if (path === 'humanity') return system.humanity || 0;
-  const [category, key] = path.split('.');
-  return system[category]?.[key] || 0;
-}
-
-function damageDisplay(formula, strength, autoSucc = 0) {
-  const raw = String(formula || '').trim();
-  const lower = raw.toLowerCase();
-  const autoText = autoSucc ? ` +${autoSucc} auto` : '';
-  if (!raw || lower === 'str') return `Str (${strength})${autoText}`;
-  if (lower.startsWith('str')) {
-    const bonus = parseInt(lower.replace(/str\+?/, ''), 10) || 0;
-    return bonus ? `Str${signed(bonus)} (${strength + bonus})${autoText}` : `Str (${strength})${autoText}`;
-  }
-  return raw;
-}
-
-function poolDisplay(actor, primary, secondary, accuracyMod = 0) {
-  const traits = [primary, secondary].filter(Boolean);
-  const parts = traits.map(path => traitLabel(path));
-  const total = traits.reduce((sum, path) => sum + effectiveTraitValue(actor, path), 0) + (Number(accuracyMod) || 0);
-  if (accuracyMod) parts.push(`Accuracy ${signed(accuracyMod)}`);
-  return `${parts.join(' + ')} (${total})`;
-}
 
 export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
@@ -687,7 +609,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Recover combat phase state from the active combat if we lost it (e.g. sheet was closed and reopened)
     if (!this._declCombat && !this._resCombat && game.combat) {
       const combat = game.combat;
-      const combatant = combat.combatants.find(c => c.actor?.id === actor.id);
+      const combatant = combatantFor(actor,null,combat);
       if (combatant) {
         const phase = combat.getFlag('vtm-v20', 'phase');
         if (phase === 'declaration' && !combatant.getFlag('vtm-v20', 'declaration')) {
@@ -860,7 +782,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
     ctx.humanityTip = this.document.type === 'vampire' && sys.pathName === 'Humanity';
     ctx.wpManualMode = actor.getFlag('vtm-v20', 'virtueManualWillpower') === true;
-    ctx.wpAdjustment = Number(actor.getFlag('vtm-v20', 'virtueWillpowerAdjustment')) || 0;
+    ctx.wpAdjustment = Number(actor.getFlag('vtm-v20', 'virtueWillpowerAdjustment')??Math.max(0,(sys.willpower?.max||0)-(sys.virtues?.courage||0))) || 0;
     ctx.wpAdjustmentLabel = ctx.wpAdjustment > 0 ? `+${ctx.wpAdjustment}` : `${ctx.wpAdjustment}`;
     ctx.humanityManualMode = actor.getFlag('vtm-v20', 'virtueManualHumanity') === true;
     ctx.bloodPerTurn = sys.bloodPerTurn || 1;
@@ -922,6 +844,8 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     const locked = actor.getFlag('vtm-v20', 'sheetLocked') !== false;
     ctx.isGM = game.user.isGM;
+    const sleep=actor.getFlag('vtm-v20','torpor');
+    ctx.boAsleep=sleep?.active?sleep.until:null;
     ctx.canUnlockSheet = canToggleSheetLock(actor, game.user);
     ctx.canRoll = this.isEditable;
     ctx.showClanWarning = ctx.isVampire && ctx.canUnlockSheet && !locked && items.some(item =>
@@ -1090,6 +1014,9 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return;
     }
 
+    for(const b of el.querySelectorAll('.bo-launch'))b.onclick=ev=>{
+      ev.preventDefault();ev.stopPropagation();openChronicle(this.document,b.dataset.view);
+    };
     // Bio pages are viewable while locked, but editable only when unlocked.
     this._setupBioPages(el);
 
@@ -1180,7 +1107,8 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this.document.update(updatesForVirtueClick(this.document.system, field, next, {
               willpower: this.document.getFlag('vtm-v20', 'virtueManualWillpower') === true,
               humanity: this.document.getFlag('vtm-v20', 'virtueManualHumanity') === true,
-              willpowerAdjustment: this.document.getFlag('vtm-v20', 'virtueWillpowerAdjustment') ?? 0,
+              humanityAdjustment: this.document.getFlag('vtm-v20','virtueHumanityAdjustment') ?? Math.max(0,this.document.system.humanity-this.document.system.virtues.conscience-this.document.system.virtues.selfControl),
+              willpowerAdjustment: this.document.getFlag('vtm-v20', 'virtueWillpowerAdjustment') ?? Math.max(0,this.document.system.willpower.max-this.document.system.virtues.courage),
             }), { vtmVirtueAutoSync: true });
           } else if (path === 'system.willpower.max') {
             // In AUTO mode dot edits become a persistent adjustment to Courage.
@@ -2132,7 +2060,9 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return false;
     }
 
-    if (!dryRun) await item.update({ 'system.ammo': String(Math.max(current - count, 0)) });
+    if(current<count){ui.notifications.warn('Недостаточно патронов.');return false;}
+    if (!dryRun)try{await applyTargetEffect({source:this.document,actor:this.document,item,kind:'ammo',amount:count})}
+    catch(e){ui.notifications.warn(e.message);return false;}
     return true;
   }
 
@@ -2444,7 +2374,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   async _rollInitiativeFromSheet() {
     const actor = this.document;
     const combat = game.combat;
-    const combatant = combat?.combatants?.find(cb => cb.actor?.id === actor.id && !cb.defeated);
+    const matched = combatantFor(actor,null,combat); const combatant = matched?.defeated ? null : matched;
     if (combatant) {
       try {
         // Reuse core Foundry combat initiative, including the V20 patch hook
@@ -3024,7 +2954,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return;
     }
 
-    await item.update({ 'system.ammo': String(capacity) });
+    await applyTargetEffect({source:this.document,actor:this.document,item,kind:'ammo',amount:0});
   }
 
 
@@ -4953,7 +4883,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // V20 Horrid Reality: pay two Willpower points on use.
     const willpower = actor.system.willpower?.value || 0;
     if (willpower < 2) { ui.notifications.warn('«Ужасающая реальность» требует 2 пункта Воли.'); return false; }
-    await actor.update({ 'system.willpower.value': willpower - 2 });
+    if(!(await spendBlood(actor,0,{wp:2,reason:'Воля'})))return null;
     const manip = effectiveTraitValue(actor, 'attributes.manipulation');
     const sub = effectiveTraitValue(actor, 'abilities.subterfuge');
     const pool = Math.max(manip + sub, 1);
@@ -5708,8 +5638,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       ui.notifications.warn('No temporary Willpower remaining.');
       return;
     }
-    await actor.update({ 'system.willpower.value': wp - 1 });
-    await actor.setFlag('vtm-v20', 'wpSpent', true);
+    if(!(await spendBlood(actor,0,{wp:1,reason:'Воля',wpFlag:'wpSpent'})))return null;
   }
 
   async _toggleWpIgnoreWounds() {
@@ -5736,8 +5665,7 @@ export class VampireSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       ui.notifications.warn('No temporary Willpower remaining.');
       return;
     }
-    await actor.update({ 'system.willpower.value': wp - 1 });
-    await actor.setFlag('vtm-v20', 'wpIgnoreWounds', true);
+    if(!(await spendBlood(actor,0,{wp:1,reason:'Воля',wpFlag:'wpIgnoreWounds'})))return null;
 
     if (this._resCombat && this._resCombatant) {
       await this._distributeEndureDice(penalty);

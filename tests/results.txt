@@ -1,11 +1,11 @@
-Blood Onyx 1.2.0-ru.39
+Blood Onyx 1.2.0-ru.41
 Node.js 24.24.0
 node --test tests/*.test.mjs
 
-1..367
-# tests 367
+1..400
+# tests 400
 # suites 0
-# pass 367
+# pass 400
 # fail 0
 # cancelled 0
 # skipped 0

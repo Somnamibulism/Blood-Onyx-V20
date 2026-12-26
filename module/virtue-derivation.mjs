@@ -76,7 +76,7 @@ export function updatesForVirtueClick(system, field, next, manualOverrides = {})
     Object.assign(update, willpowerRatingUpdate(system, nextRating));
   }
   if ((field === 'conscience' || field === 'selfControl') && !manualOverrides.humanity) {
-    update['system.humanity'] = ratings.humanity;
+    update['system.humanity'] = clamp(ratings.humanity + (Number(manualOverrides.humanityAdjustment)||0),0,10);
   }
   return update;
 }
@@ -92,6 +92,7 @@ export function recalculateAllVirtues(system) {
     'system.willpower.value': oldValue >= oldMax ? willpower : Math.min(oldValue, willpower),
     'flags.vtm-v20.virtueManualWillpower': false,
     'flags.vtm-v20.virtueWillpowerAdjustment': 0,
+    'flags.vtm-v20.virtueHumanityAdjustment': 0,
     'flags.vtm-v20.virtueManualHumanity': false,
   };
 }

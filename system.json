@@ -1,8 +1,8 @@
 {
   "id": "vtm-v20",
   "title": "Vampire V20 — русская сборка · Blood Onyx Luxe",
-  "description": "Русская система V20 для Foundry 13: 22 варианта кланов и линий крови, пять тем, адаптивный лист и боевые действия V20.",
-  "version": "1.2.0-ru.39",
+  "description": "Blood Onyx V20 для Foundry 13. 32 клана и линии, развитие за опыт, панель Рассказчика, Узы крови, торпор и диаблери.",
+  "version": "1.2.0-ru.41",
   "compatibility": {
     "minimum": "13",
     "maximum": "13"
@@ -29,6 +29,7 @@
     "styles/chat-fold-ru20.css",
     "styles/identity-combat-ru22.css",
     "styles/glass-onyx-ru34.css",
+    "styles/chronicle.css",
     "styles/glass-sheet-ru15.css"
   ],
   "languages": [
@@ -146,5 +147,5 @@
   "secondaryTokenAttribute": "blood",
   "socket": true,
   "manifest": "https://raw.githubusercontent.com/Somnamibulism/Blood-Onyx-V20/main/system.json",
-  "download": "https://github.com/Somnamibulism/Blood-Onyx-V20/releases/download/v1.2.0-ru.39/blood-onyx-v20-ru39.zip"
+  "download": "https://github.com/Somnamibulism/Blood-Onyx-V20/releases/download/v1.2.0-ru.41/blood-onyx-v20-ru41.zip"
 }
